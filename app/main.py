@@ -58,7 +58,7 @@ async def guard(request: Request, call_next):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"
     resp.headers["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-                                               "script-src 'self'; frame-ancestors 'self' https://huggingface.co")
+                                               "script-src 'self'; frame-ancestors 'self'")
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -557,6 +557,6 @@ def metrics(user=Depends(user_dep)):
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])  # HEAD: host and uptime probes
 def index():
     return FileResponse(WEB / "index.html")

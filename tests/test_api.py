@@ -66,3 +66,8 @@ def test_public_deploy_never_uses_the_default_demo_password(tmp_path, monkeypatc
     assert seed.ensure_demo(with_files=False) is False
     assert db.row(db.connect(), "SELECT COUNT(*) AS n FROM users")["n"] == 0
     db.reset_connection()
+
+
+def test_index_answers_head_probes(client):
+    assert client.head("/").status_code == 200
+    assert "frame-ancestors 'self'" in client.get("/").headers["content-security-policy"]

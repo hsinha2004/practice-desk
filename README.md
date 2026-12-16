@@ -5,9 +5,9 @@ Practice Desk is a multi-tenant web app for accounting firms. A firm uploads a c
 Accountants can then **ask questions that are answered only from that client's processed documents**. Every answer links to the
 document, page and highlighted region it came from, and says "Not found in the indexed documents" when the evidence isn't there.
 
-- **Live demo:** Render free plan (see [Deploy](#deploy) for what that host can and cannot do). The URL and demo credentials are in
-  the private submission form.
-- **Release:** see [Releases](https://github.com/hsinha2004/practice-desk/releases); the exact commit SHA is in the submission
+- **Live demo:** https://practice-desk-he0j.onrender.com (Render free plan: the first visit after 15 idle minutes takes about a minute
+  to wake; see [Deploy](#deploy) for what that host can and cannot do). The demo credentials are in the private submission form.
+- **Release:** tag [`v1.2.0`](https://github.com/hsinha2004/practice-desk/releases/tag/v1.2.0); the live demo is deployed from that commit
 - **Design:** [`HLD/`](HLD/README.md) covers architecture, tenancy, capacity, signals, degradation and cost. [`LLD/`](LLD/README.md) covers API, data model, access checks, job states, citations and sequence.
 - **Evaluation:** [`EVALUATION.md`](EVALUATION.md) has 30 repeatable checks (30 pass), with input, expected, observed and a note for each, plus the limitations found.
 - **Implementation note:** [`IMPLEMENTATION_NOTES.md`](IMPLEMENTATION_NOTES.md)
@@ -95,7 +95,7 @@ With a Hugging Face PRO account, `python deploy/deploy_hf.py` (after `hf auth lo
 ## Tests and evaluation
 
 ```bash
-pytest -q                     # 50 tests: dedup, queue caps, status transitions, retries/idempotency, lease recovery + heartbeat, fairness,
+pytest -q                     # 51 tests: dedup, queue caps, status transitions, retries/idempotency, lease recovery + heartbeat, fairness,
                               # access control over HTTP, download names, size limits, extraction validation (missing vs zero, mismatch), answers, cache
 python -m eval.run_eval       # 30 end-to-end checks on all fixtures; writes EVALUATION.md + eval/results.json (~2 min)
 ```
