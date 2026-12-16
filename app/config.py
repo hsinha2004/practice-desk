@@ -1,0 +1,49 @@
+"""Runtime settings. Every value can be overridden with an environment variable (see .env.example)."""
+import os
+from pathlib import Path
+
+
+def _int(name, default):
+    return int(os.environ.get(name, default))
+
+
+def _flag(name, default):
+    return os.environ.get(name, default).lower() in ("1", "true", "yes", "on")
+
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.environ.get("PD_DATA_DIR", ROOT / "data")).resolve()
+FIXTURES_DIR = Path(os.environ.get("PD_FIXTURES_DIR", ROOT / "fixtures")).resolve()
+
+# Input limits (documented in README "Input limits").
+MAX_UPLOAD_BYTES = _int("PD_MAX_UPLOAD_MB", 25) * 1024 * 1024
+MAX_PAGES = _int("PD_MAX_PAGES", 60)
+MAX_PDFS_PER_WORKSPACE = _int("PD_MAX_PDFS_PER_WORKSPACE", 50)
+MAX_FILES_PER_BATCH = _int("PD_MAX_FILES_PER_BATCH", 20)
+MAX_IMAGE_PIXELS = _int("PD_MAX_IMAGE_PIXELS", 40_000_000)
+MAX_QUEUED_JOBS_PER_FIRM = _int("PD_MAX_QUEUED_JOBS_PER_FIRM", 200)
+
+# Processing.
+OCR_DPI = _int("PD_OCR_DPI", 200)
+OCR_DOC_BUDGET_SECONDS = _int("PD_OCR_DOC_BUDGET_SECONDS", 600)
+WORKER_THREADS = _int("PD_WORKER_THREADS", 2)
+FIRM_MAX_CONCURRENCY = _int("PD_FIRM_MAX_CONCURRENCY", 1)
+MAX_ATTEMPTS = _int("PD_MAX_ATTEMPTS", 3)
+LEASE_SECONDS = _int("PD_LEASE_SECONDS", 90)
+POLL_SECONDS = float(os.environ.get("PD_POLL_SECONDS", "0.5"))
+
+# Query reuse cache.
+CACHE_TTL_SECONDS = _int("PD_CACHE_TTL_SECONDS", 900)
+CACHE_MAX_ENTRIES = _int("PD_CACHE_MAX_ENTRIES", 2000)
+
+# Bump when extraction output changes shape/quality, or answer composition changes:
+# both are part of the cache key and of the extraction reuse check.
+PIPELINE_VERSION = "extract-2026.12.3"
+ANSWER_VERSION = "answer-2026.12.3"
+
+# Demo / deployment.
+DEMO_PASSWORD = os.environ.get("PD_DEMO_PASSWORD", "practice-desk-demo")
+SEED_DEMO = _flag("PD_SEED_DEMO", "1")
+DEMO_FAULTS = _flag("PD_DEMO_FAULTS", "1")
+SECURE_COOKIES = _flag("PD_SECURE_COOKIES", "0")
+SESSION_DAYS = _int("PD_SESSION_DAYS", 7)

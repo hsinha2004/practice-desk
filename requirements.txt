@@ -1,0 +1,12 @@
+# Runtime (pinned to the versions the evaluation ran with)
+fastapi==0.168.1
+starlette==1.10.0
+uvicorn==0.58.0
+python-multipart==0.0.34
+pydantic==2.14.4
+pymupdf==2.2
+rapidocr==3.10.1
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+numpy==2.5.5

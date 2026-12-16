@@ -1,0 +1,286 @@
+{
+ "meta": {
+  "documents": 14,
+  "pages": 47,
+  "batch_processing_seconds": 50.5,
+  "total_eval_seconds": 94.7,
+  "python": "3.13.7",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu_count": 8,
+  "worker_threads": 1,
+  "pipeline_version": "extract-2026.12.3",
+  "answer_version": "answer-2026.12.3"
+ },
+ "checks": [
+  {
+   "id": "X1",
+   "area": "Extraction \u00b7 text invoice",
+   "input": "Juniper / 01_steel_tax_invoice.pdf (2 pages, text layer)",
+   "expected": "30 rows; total 112,406.80; reconciled; seller Northforge Steelworks 05DEMOX0441J1ZX",
+   "observed": "30 rows; total 112,406.80; reconciled; seller Northforge Steelworks 05DEMOX0441J1ZX",
+   "pass": true,
+   "note": "Rows span two pages; the page-1 subtotal is checked separately and is not mistaken for the invoice total."
+  },
+  {
+   "id": "X2",
+   "area": "Extraction \u00b7 scanned invoice + handwriting",
+   "input": "Juniper / 02_timber_handwritten_scan.pdf (2-page scan, no text layer)",
+   "expected": "OCR; 24 rows; printed total 273,877.48 kept; +75.00 mismatch reported; handwritten note flagged",
+   "observed": "routes ['ocr', 'ocr']; 24 rows; printed total 273,877.48; mismatch [('subtotal + taxes vs printed total', '75.00')]; handwritten [(2, 'Recheck freight - hold for review')]; p1 unreadable/overlap flags 6",
+   "pass": true,
+   "note": "The printed total is never corrected. Page 2's note is transcribed and flagged; page 1's note overlaps print, so it is flagged as unreadable marks and not transcribed (see Limitations)."
+  },
+  {
+   "id": "X3",
+   "area": "Extraction \u00b7 table relationships",
+   "input": "Juniper / 01_text_invoice.pdf (text layer; `pdftotext -layout` scrambles the column order)",
+   "expected": "3 rows 3,720 / 5,950 / 1,920 under the right headers; subtotal 11,590; handling 300; due 11,890; reconciled",
+   "observed": "rows [('Dock labels', 3.0, 1240.0, 3720.0), ('Cable trays', 7.0, 850.0, 5950.0), ('Safety tags', 6.0, 320.0, 1920.0)]; subtotal 11,590.00; charges [('Handling', 300.0)]; total 11,890.00; reconciled",
+   "pass": true,
+   "note": "Cells are assigned to header columns by geometry, not by text order."
+  },
+  {
+   "id": "X4",
+   "area": "Extraction \u00b7 PNG scan mismatch",
+   "input": "Pine Studio (other firm) / 03_scanned_invoice.png",
+   "expected": "rows 3,240 vs printed 3,250 \u2192 mismatch +10.00 reported, not corrected; scribble flagged",
+   "observed": "route ocr; rows sum 3,240.00; printed total 3,250.00; status mismatch; flags [('handwritten', 'Recheck freight'), ('unrecognised_mark', None)]",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "X5",
+   "area": "Extraction \u00b7 rotated photo",
+   "input": "Pine Studio / timber_invoice_handwritten_rotated.jpg (page turned 90\u00b0)",
+   "expected": "rotation detected and corrected; CT-205 by Cedarline Timber Company; 16 page-1 rows",
+   "observed": "rotation applied 90\u00b0; invoice no CT-205; vendor Cedarline Timber Company; 16 rows",
+   "pass": true,
+   "note": "Citations point into the upright page image the viewer shows."
+  },
+  {
+   "id": "X6",
+   "area": "Extraction \u00b7 multi-page register",
+   "input": "Meridian / 04_GST_sectionwise_invoice_register.pdf (7 landscape pages)",
+   "expected": "173 numbered records; B2B 119, CREDIT 21, AMEND 20, B2C 13; columns in printed order",
+   "observed": "173 records over 7 pages; sections {'B2B': 119, 'CREDIT': 21, 'AMEND': 20, 'B2C': 13}; header ['#', 'Section', 'Period', 'Counterparty', 'GSTIN sample', 'Place of supply']\u2026",
+   "pass": true,
+   "note": "Each page's footer ('Records 1 to 25 of 173 \u2026') is kept as a separate non-record row."
+  },
+  {
+   "id": "X7",
+   "area": "Extraction \u00b7 registration scan",
+   "input": "Meridian / 03_manufacturer_registration_scan.pdf",
+   "expected": "GST registration of Arcbeam Rolling Works (trade name Arcbeam Industrial Steel), 05DEMOX0105A1ZX; handwritten note flagged",
+   "observed": "type gst_registration; registrant Arcbeam Rolling Works aliases ['Arcbeam Industrial Steel'] GSTIN 05DEMOX0105A1ZX; handwritten ['Manufacturer copy - not the seller']",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "X8",
+   "area": "Extraction \u00b7 mixed packet",
+   "input": "Cedar / 03_mixed_packet_handwritten_receiving_log.pdf (p1 typed, p2 handwritten log)",
+   "expected": "p1 read from the text layer, p2 by OCR; handwriting transcribed with confidence; doubtful cells flagged, not guessed",
+   "observed": "routes ['text_layer', 'ocr']; 16 handwritten regions; 2 low-confidence/illegible regions flagged",
+   "pass": true,
+   "note": "Text under 0.60 confidence is withheld as [illegible]; 0.60\u20130.85 is shown but flagged for review."
+  },
+  {
+   "id": "X9",
+   "area": "Extraction \u00b7 unreadable file",
+   "input": "Pine Studio / corrupted_invoice_expected_failure.pdf (59 bytes)",
+   "expected": "Failed in extraction (unreadable_pdf), no retries, other documents unaffected",
+   "observed": "failed in extraction [unreadable_pdf] after 1 attempt; other docs in workspace: ['ready', 'ready']",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "Q1",
+   "area": "Retrieval \u00b7 supplier roles",
+   "input": "Juniper: \"Who supplied our steel stock, timber and safety shoes? What GSTIN is listed for the timber supplier?\"",
+   "expected": "Northforge (steel), Cedarline (timber), Dockstep (shoes; Lockstep is only the manufacturer); 05DEMOX0205T1ZX; cited",
+   "observed": "Steel stock: Northforge Steelworks (seller on NST-441; 30 of 30 line items match). Timber: Cedarline Timber Company (seller on CT-205; 24 of 24 line items match). Safety shoes: Dockstep Industrial Footwear (seller on DS-119; 14 of 14 line items match). GSTIN of the seller Cedarline Timber Company: 05DEMOX0205T1ZX (seller block of the bill in Invoice CT-205 \u00b7 Cedarline Timber Company).",
+   "pass": true,
+   "note": "7 citations, e.g. [('Invoice NST-441 \u00b7 Northforge Steelworks', 1), ('Invoice NST-441 \u00b7 Northforge Steelworks', 1)]"
+  },
+  {
+   "id": "Q2",
+   "area": "Retrieval \u00b7 seller vs manufacturer vs registrant",
+   "input": "Meridian: \"Who supplied our steel, who manufactured it, and what GSTIN belongs to the manufacturer? C\u2026\"",
+   "expected": "Seller Rivetlane (bill); manufacturer Arcbeam; GSTIN 05DEMOX0105A1ZX cited to the registration; seller GSTIN not reused",
+   "observed": "Steel: Rivetlane Metals Distribution (seller on RM-071; 27 of 27 line items match). Steel: Arcbeam Rolling Works (named as manufacturer on Invoice RM-071 \u00b7 Rivetlane Metals Distribution; the seller Rivetlane Metals Distribution is a different party). GSTIN of the manufacturer Arcbeam Rolling Works: 05DEMOX0105A1ZX (GST registration in GST Registration Record). Instruction noted: each answer part a",
+   "pass": true,
+   "note": "GSTIN citation: [('GST Registration Record', 1)]"
+  },
+  {
+   "id": "Q3",
+   "area": "Tenancy \u00b7 same question, two clients",
+   "input": "\"Who supplied our steel?\" in Juniper, then in Meridian (same firm)",
+   "expected": "Juniper \u2192 Northforge Steelworks only; Meridian \u2192 Rivetlane Metals Distribution only",
+   "observed": "Juniper: Steel: Northforge Steelworks (seller on NST-441; 30 of 30 line items match). | Meridian: Steel: Rivetlane Metals Distribution (seller on RM-071; 27 of 27 line items match).",
+   "pass": true,
+   "note": "Different cache keys, document sets and citations; no chat context carries over."
+  },
+  {
+   "id": "Q4",
+   "area": "Retrieval \u00b7 buried clause",
+   "input": "Cedar: \"What is the claim deadline for a delayed temperature-controlled shipment? Does t\u2026\"",
+   "expected": "14 calendar days after the scheduled delivery date (\u00a713.2, p.13), overriding the 30-day standard rule (\u00a71.2, p.1)",
+   "observed": "The parties agree that for a delayed temperature-controlled shipment, a remedy request must be received within 14 calendar days after the scheduled delivery date. This specific rule overrides the stan | conflicts: [('overridden', '30 calendar days', 1), ('different_value', '20 business days', 9), ('different_value', '30-calendar-day', 11)]",
+   "pass": true,
+   "note": "Ranked evidence sent to the answer step: 7 passages (not the 24-page agreement)."
+  },
+  {
+   "id": "Q5",
+   "area": "Retrieval \u00b7 conflicting sources",
+   "input": "Same question, part 2",
+   "expected": "The notice does not state the deadline; the agreement supplies it",
+   "observed": "Cold-chain service incident notice does not state it: \"It does not change or state the filing deadline. Consult the applicable schedule in the signed service agreement.\" (p.1). Vendor Service Agreement states 14 calendar days: \"The parties agree that for a delayed temperature-controlled shipment, a ",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "Q6",
+   "area": "Retrieval \u00b7 unanswerable",
+   "input": "Cedar: \"What is the late payment interest rate?\"",
+   "expected": "\"Not found in the indexed documents.\" with no citations",
+   "observed": "Not found in the indexed documents. No indexed document mentions: interest, rate.",
+   "pass": true,
+   "note": "Abstains instead of citing the nearest invoice or payment clause."
+  },
+  {
+   "id": "Q7",
+   "area": "Retrieval \u00b7 no inferred GSTIN",
+   "input": "Juniper: \"What GSTIN belongs to the manufacturer of the safety shoes?\"",
+   "expected": "Manufacturer Lockstep Footwear Works; its GSTIN is not found (the seller Dockstep's GSTIN must not be used)",
+   "observed": "GSTIN of the manufacturer Lockstep Footwear Works: Not found in the indexed documents. No GST registration or bill in this workspace lists a GSTIN for Lockstep Footwear Works.",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "Q8",
+   "area": "Retrieval \u00b7 amendment link",
+   "input": "Meridian: \"Which invoice does the credit note reference?\"",
+   "expected": "CN-RM-071 references original invoice RM-071",
+   "observed": "Credit note CN-RM-071, dated 2026-12-02, from Rivetlane Metals Distribution, billed to Meridian Venue Works. Amount due as printed: INR -2,102.76. References original invoice RM-071. Reconciliation: r",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "C1",
+   "area": "Reuse \u00b7 repeat query",
+   "input": "Cedar: \"What is the claim deadline for a delayed temperature-controlled shipment?\" asked twice (second with different case/spacing)",
+   "expected": "Second call is a cache hit with the same key and identical answer; marked as reused",
+   "observed": "first hit=False 40.5 ms; second hit=True 0.2 ms; key ea83f7af9f2b4490; age 0.0s",
+   "pass": true,
+   "note": "Key = sha256(firm, workspace, normalised question, document scope, index version, pipeline version, answer version)."
+  },
+  {
+   "id": "C2",
+   "area": "Reuse \u00b7 scoped to workspace",
+   "input": "Same question in Juniper",
+   "expected": "Not reused across workspaces",
+   "observed": "hit=False key 55852c15b3b33aa9",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "B1",
+   "area": "Reliability \u00b7 duplicate upload",
+   "input": "Re-upload the steel invoice bytes under a new filename",
+   "expected": "Reported as duplicate of the existing document; no new record; no duplicate search hit",
+   "observed": "status duplicate \u2192 doc_7d354c3a23fa4685b0f7; documents 4\u21924; steel citations 2\u21922",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "B2",
+   "area": "Reliability \u00b7 upload during query",
+   "input": "Juniper: \"How many pallets of thermal sleeves were accepted?\" before, during and after uploading a receiving log",
+   "expected": "Before/during: answered from Ready docs only, scope note says 1 document still processing; after: new doc searchable, index version +1, cache not reused",
+   "observed": "before: not_found; during: not_found \u2014 \"Searched 4 ready document(s). 1 document(s) still processing are not included yet; results may change when they are ready.\"; after: answered \u2014 Description: Thermal sleeves; Qty: 47; Decision: accepted; Operator remarks: 3 damp (Shipment receiving packet, p.2, Des (index v4\u2192v5, cache hit=False)",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "B3",
+   "area": "Reliability \u00b7 transient failure recovery",
+   "input": "Upload with simulated transient OCR outage on attempt 1",
+   "expected": "Retry scheduled with backoff, then Ready on attempt 2",
+   "observed": "ready; events ['queued', 'started', 'retry_scheduled', 'started', 'extracted', 'index_written', 'ready']",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "B4",
+   "area": "Reliability \u00b7 idempotent retry",
+   "input": "Indexing fails after a partial write on attempt 1, then retries",
+   "expected": "Same chunk count as a clean run; no orphaned index rows",
+   "observed": "chunks clean=13 retried=13; orphan FTS rows 0",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "B5",
+   "area": "Reliability \u00b7 bounded retries",
+   "input": "Indexing fails on every attempt",
+   "expected": "Failed in indexing after 3 attempts; earlier docs still answer",
+   "observed": "failed in indexing after 3 attempts; deadline query still answered",
+   "pass": true,
+   "note": "Backoff 2 s, 4 s; then Failed with the stage shown. A manual Retry resumes at indexing using the saved extraction."
+  },
+  {
+   "id": "B6",
+   "area": "Reliability \u00b7 worker crash",
+   "input": "Worker claims a job and dies (lease expires)",
+   "expected": "Job re-queued by lease recovery and completed by another worker",
+   "observed": "ready; events ['queued', 'started', 'lease_expired', 'started', 'extracted', 'index_written', 'ready']",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "B7",
+   "area": "Tenancy \u00b7 cross-firm isolation under load",
+   "input": "Harbourview asks 3 questions while Ledgerline's 2-page OCR scan is processing",
+   "expected": "Harbourview answers stay fast and contain only Pine Studio documents",
+   "observed": "Ledgerline doc processing during the queries; Harbourview latencies [19.5, 1.7, 2.5] ms; last answer cites [('Invoice CT-205 \u00b7 Cedarline Timber Company', 1)]",
+   "pass": true,
+   "note": "Queries never wait for OCR: workers run in a separate process, and the per-firm concurrency cap stops one firm's batch from taking every worker."
+  },
+  {
+   "id": "A1",
+   "area": "Access \u00b7 unassigned member of same firm",
+   "input": "meera@ledgerline.test opens a Juniper citation link /api/workspaces/ws_d31ffe8b00cf4007ad37/\u2026",
+   "expected": "404 on citation image, document and ask",
+   "observed": "(page, doc, ask, Meridian list) = (404, 404, 404, 200)",
+   "pass": true,
+   "note": "Meera is assigned to Meridian only."
+  },
+  {
+   "id": "A2",
+   "area": "Access \u00b7 member of another firm",
+   "input": "sam@harbourview.test opens the same link",
+   "expected": "404 everywhere in Ledgerline",
+   "observed": "(page, doc, ask, Meridian list) = (404, 404, 404, 404)",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "A3",
+   "area": "Access \u00b7 assigned users",
+   "input": "arjun (assigned accountant) and ops@junipertransit (client user)",
+   "expected": "200 inside Juniper; the client user gets 404 in Meridian",
+   "observed": "arjun (200, 200, 200, 404); client (200, 200, 200, 404)",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "id": "A4",
+   "area": "Access \u00b7 self-serve signup",
+   "input": "Sign up with the firm name 'Ledgerline Associates'",
+   "expected": "A new, empty firm owned by the new user; no access to the existing firm",
+   "observed": "firms [('Ledgerline Associates', 'owner', 0)]; Juniper \u2192 404",
+   "pass": true,
+   "note": ""
+  }
+ ]
+}
