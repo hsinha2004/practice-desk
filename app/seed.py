@@ -38,6 +38,9 @@ FIRMS = {
 
 
 def ensure_demo(with_files=True):
+    if not config.DEMO_PASSWORD:
+        log.error("PD_DEMO_PASSWORD is not set: demo users were not created. Add it as a secret and restart.")
+        return False
     conn = db.connect()
     if db.row(conn, "SELECT 1 AS x FROM firms WHERE name=?", "Ledgerline Associates"):
         return False

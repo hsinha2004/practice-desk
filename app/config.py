@@ -43,10 +43,11 @@ PIPELINE_VERSION = "extract-2026.12.3"
 ANSWER_VERSION = "answer-2026.12.3"
 
 # Demo / deployment.
-DEMO_PASSWORD = os.environ.get("PD_DEMO_PASSWORD", "practice-desk-demo")
+SECURE_COOKIES = _flag("PD_SECURE_COOKIES", "0")
+# A public deployment (secure cookies on) never falls back to the default password printed in this repo.
+DEMO_PASSWORD = os.environ.get("PD_DEMO_PASSWORD") or ("" if SECURE_COOKIES else "practice-desk-demo")
 SEED_DEMO = _flag("PD_SEED_DEMO", "1")
 DEMO_FAULTS = _flag("PD_DEMO_FAULTS", "1")
-SECURE_COOKIES = _flag("PD_SECURE_COOKIES", "0")
 SESSION_DAYS = _int("PD_SESSION_DAYS", 7)
 
 

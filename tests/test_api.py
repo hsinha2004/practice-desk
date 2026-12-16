@@ -48,3 +48,21 @@ def test_metrics_cover_only_the_callers_firms(client):
     assert client.get("/api/ops/metrics").json()["queue"]["by_state"] == {}
     login(client, "priya@ledgerline.test")
     assert client.get("/api/ops/metrics").json()["queue"]["by_state"] == {"queued": 1}
+
+
+def test_public_deploy_never_uses_the_default_demo_password(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    code = "from app import config; print(repr(config.DEMO_PASSWORD))"
+    env = {k: v for k, v in __import__("os").environ.items() if k != "PD_DEMO_PASSWORD"}
+    out = subprocess.run([sys.executable, "-c", code], env={**env, "PD_SECURE_COOKIES": "1"}, capture_output=True, text=True,
+                         cwd=config.ROOT, check=True).stdout.strip()
+    assert out == "''"
+    from app import seed
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "DEMO_PASSWORD", "")
+    db.reset_connection()
+    db.init()
+    assert seed.ensure_demo(with_files=False) is False
+    assert db.row(db.connect(), "SELECT COUNT(*) AS n FROM users")["n"] == 0
+    db.reset_connection()

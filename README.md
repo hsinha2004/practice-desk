@@ -5,8 +5,10 @@ Practice Desk is a multi-tenant web app for accounting firms. A firm uploads a c
 Accountants can then **ask questions that are answered only from that client's processed documents**. Every answer links to the
 document, page and highlighted region it came from, and says "Not found in the indexed documents" when the evidence isn't there.
 
-- **Live demo:** hosted on Hugging Face Spaces (free CPU tier). The URL and the demo credentials are in the private submission form.
-- **Release:** tag `v1.0.0`; the exact commit SHA is in the submission and on the Releases page
+- **Live demo:** https://hsinha2911-practice-desk.hf.space (Hugging Face Spaces, free CPU tier; open it in its own tab). The demo
+  credentials are in the private submission form. After a cold start the bundled fixtures are re-processed (about 1–2 minutes).
+- **Release:** tag [`v1.1.1`](https://github.com/hsinha2004/practice-desk/releases/tag/v1.1.1); the demo is built from that tag
+  (`deploy/huggingface/Dockerfile`), and the exact commit SHA is in the submission and on the Releases page
 - **Design:** [`HLD/`](HLD/README.md) covers architecture, tenancy, capacity, signals, degradation and cost. [`LLD/`](LLD/README.md) covers API, data model, access checks, job states, citations and sequence.
 - **Evaluation:** [`EVALUATION.md`](EVALUATION.md) has 30 repeatable checks (30 pass), with input, expected, observed and a note for each, plus the limitations found.
 - **Implementation note:** [`IMPLEMENTATION_NOTES.md`](IMPLEMENTATION_NOTES.md)
@@ -77,19 +79,25 @@ docker run -p 7860:7860 -e PD_DEMO_PASSWORD=choose-one -v practice-desk-data:/da
 
 ## Deploy (Hugging Face Spaces, free tier)
 
+The live demo is a Docker Space whose only files are [`deploy/huggingface/Dockerfile`](deploy/huggingface/Dockerfile) (builds the
+released git tag, unchanged) and the Space card `deploy/huggingface/README.md`. The demo password is a private Space secret,
+`PD_DEMO_PASSWORD`, never committed. A public deployment (`PD_SECURE_COOKIES=1`) refuses to create demo users without it, so the default
+password in this repo never works there. To ship a new release, change `REF` in that Dockerfile.
+
+Or from a terminal, uploading the working tree instead of a tag:
+
 ```bash
 pip install huggingface_hub && hf auth login       # token with write access
 python deploy/deploy_hf.py                         # creates <user>/practice-desk, uploads, sets a random demo password secret
 ```
 
-The script prints the `https://<user>-practice-desk.hf.space` URL and the generated demo password (set as a private Space secret, never
-committed). Open the app at that URL in its own tab. The free tier has no persistent disk, so a restart re-seeds the demo and re-processes the fixtures
+Open the app at `https://<user>-practice-desk.hf.space` in its own tab. The free tier has no persistent disk, so a restart re-seeds the demo and re-processes the fixtures
 (about 2 minutes). Any Docker host works the same way: build the `Dockerfile`, set `PD_DEMO_PASSWORD`, and optionally mount a volume at `/data`.
 
 ## Tests and evaluation
 
 ```bash
-pytest -q                     # 46 tests: dedup, queue caps, status transitions, retries/idempotency, lease recovery + heartbeat, fairness,
+pytest -q                     # 47 tests: dedup, queue caps, status transitions, retries/idempotency, lease recovery + heartbeat, fairness,
                               # access control over HTTP, download names, size limits, extraction validation (missing vs zero, mismatch), answers, cache
 python -m eval.run_eval       # 30 end-to-end checks on all fixtures; writes EVALUATION.md + eval/results.json (~2 min)
 ```
