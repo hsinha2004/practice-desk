@@ -162,8 +162,11 @@ function viewLogin(msg) {
     catch (x) { err.replaceChildren(h("div", { class: "alert bad" }, x.message)); }
   } }, h("label", null, "Email"), email, h("label", null, "Password"), pw, err, h("div", { class: "spacer" }),
     h("button", { class: "primary", type: "submit" }, "Sign in"));
+  const framed = window.top !== window.self;  // e.g. inside the Hugging Face Space page: third-party cookies are blocked there
   $app.replaceChildren(h("div", { class: "auth" },
     h("div", { class: "card" }, h("h1", null, "Practice Desk"), h("p", { class: "muted" }, "Document intelligence for accounting practices."),
+      framed && h("div", { class: "alert warn" }, "Sign-in needs the app in its own tab: ",
+        h("a", { href: location.href, target: "_blank", rel: "noopener" }, "open Practice Desk ↗")),
       msg && h("div", { class: "alert info" }, msg), form,
       h("p", { class: "muted" }, "New practice? ", h("a", { href: "#/signup" }, "Create one (self-serve)"))),
     h("div", { class: "card tight demo-users" }, h("div", { class: "muted" }, "Demo accounts (password in the submission notes / README):"),

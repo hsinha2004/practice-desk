@@ -5,7 +5,7 @@ Practice Desk is a multi-tenant web app for accounting firms. A firm uploads a c
 Accountants can then **ask questions that are answered only from that client's processed documents**. Every answer links to the
 document, page and highlighted region it came from, and says "Not found in the indexed documents" when the evidence isn't there.
 
-- **Live demo:** DEMO_URL (demo credentials are in the private submission form)
+- **Live demo:** hosted on Hugging Face Spaces (free CPU tier). The URL and the demo credentials are in the private submission form.
 - **Release:** tag `v1.0.0`; the exact commit SHA is in the submission and on the Releases page
 - **Design:** [`HLD/`](HLD/README.md) covers architecture, tenancy, capacity, signals, degradation and cost. [`LLD/`](LLD/README.md) covers API, data model, access checks, job states, citations and sequence.
 - **Evaluation:** [`EVALUATION.md`](EVALUATION.md) has 30 repeatable checks (30 pass), with input, expected, observed and a note for each, plus the limitations found.
@@ -74,6 +74,17 @@ docker build -t practice-desk .
 docker run -p 7860:7860 -e PD_DEMO_PASSWORD=choose-one -v practice-desk-data:/data practice-desk
 # open http://localhost:7860
 ```
+
+## Deploy (Hugging Face Spaces, free tier)
+
+```bash
+pip install huggingface_hub && hf auth login       # token with write access
+python deploy/deploy_hf.py                         # creates <user>/practice-desk, uploads, sets a random demo password secret
+```
+
+The script prints the `https://<user>-practice-desk.hf.space` URL and the generated demo password (set as a private Space secret, never
+committed). Open the app at that URL in its own tab. The free tier has no persistent disk, so a restart re-seeds the demo and re-processes the fixtures
+(about 2 minutes). Any Docker host works the same way: build the `Dockerfile`, set `PD_DEMO_PASSWORD`, and optionally mount a volume at `/data`.
 
 ## Tests and evaluation
 
