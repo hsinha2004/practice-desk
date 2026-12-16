@@ -158,3 +158,48 @@ def test_fair_claiming_across_firms(fresh):
     third = worker.claim(fresh, "w3")
     assert first["firm_id"] != second["firm_id"]
     assert third is None  # both firms at cap (1 running each)
+
+
+def test_prebuilt_extraction_only_for_identical_bytes(fresh, monkeypatch, tmp_path):
+    import hashlib
+    import json
+    from app.extract import pipeline
+    real = pipeline.extract
+    pre = tmp_path / "prebuilt"
+    pre.mkdir()
+    (pre / f"{hashlib.sha256(TEXT_INVOICE).hexdigest()}.json").write_text(json.dumps(real(TEXT_INVOICE, "application/pdf")))
+    monkeypatch.setattr(config, "PREBUILT_DIR", pre)
+    calls = []
+    monkeypatch.setattr(pipeline, "extract", lambda data, *a, **k: (calls.append(data), real(data, *a, **k))[1])
+    a = _accept("jt.pdf", TEXT_INVOICE)
+    b = _accept("note.pdf", simple_pdf("different bytes"))
+    drain()
+    assert _doc(a)["status"] == _doc(b)["status"] == "ready"
+    assert len(calls) == 1 and calls[0] != TEXT_INVOICE  # only the unknown file ran the pipeline
+    detail = db.row(fresh, "SELECT detail FROM job_events WHERE document_id=? AND event='extracted'", a)["detail"]
+    assert "made at image build" in detail
+    assert retrieve.search(fresh, ws("Juniper Transit"), "Dock labels")["passages"]  # indexed and searchable as usual
+
+
+def test_ocr_disabled_fails_scans_at_once_but_keeps_text_pdfs(fresh, monkeypatch):
+    monkeypatch.setattr(config, "OCR_ENABLED", False)
+    scan = _accept("scan.png", (FIX / "04_OCR_And_Recovery" / "03_scanned_invoice.png").read_bytes())
+    text = _accept("jt.pdf", TEXT_INVOICE)
+    drain()
+    d = _doc(scan)
+    assert (d["status"], d["failed_stage"], d["error_code"]) == ("failed", "extraction", "ocr_disabled")
+    assert db.row(fresh, "SELECT attempts FROM jobs WHERE document_id=?", scan)["attempts"] == 1  # permanent: no retries
+    assert _doc(text)["status"] == "ready"
+
+
+def test_committed_prebuilt_outputs_are_current():
+    """prebuilt/ must match the pipeline version and cover every bundled fixture the pipeline accepts."""
+    import hashlib
+    import json
+    pre = config.ROOT / "prebuilt"
+    files = {p.stem: json.loads(p.read_text()) for p in pre.glob("*.json")}
+    assert files and all(ex["pipeline_version"] == config.PIPELINE_VERSION for ex in files.values()), \
+        "stale prebuilt/: run python -m scripts.prebuild prebuilt (in the Docker image) after bumping PIPELINE_VERSION"
+    fixtures = [p for p in config.FIXTURES_DIR.rglob("*") if p.suffix.lower() in (".pdf", ".png", ".jpg", ".jpeg")]
+    missing = [p.name for p in fixtures if hashlib.sha256(p.read_bytes()).hexdigest() not in files]
+    assert missing == ["corrupted_invoice_expected_failure.pdf"]

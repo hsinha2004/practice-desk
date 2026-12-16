@@ -275,8 +275,11 @@ function uploadCard(onDone) {
     ondrop: e => { e.preventDefault(); drop.classList.remove("over"); send([...e.dataTransfer.files]); } },
     h("strong", null, "Drop PDFs, PNGs or JPEGs here, or click to choose"),
     h("div", { style: "font-size:12px" }, "Up to 20 files per batch · 25 MB and 60 pages per file · 50 PDFs per client workspace"));
+  const ocrOff = S.me.ocr_enabled === false && h("div", { class: "alert warn", style: "font-size:12px" },
+    "OCR is off on this free demo host (512 MB of memory; one scanned page needs 400–950 MB). Text PDFs work fully. "
+    + "Scans and photos work for the bundled samples, which were OCR'd by the same pipeline at build; a new scan fails with ocr_disabled.");
   input.addEventListener("change", () => { send([...input.files]); input.value = ""; });
-  return h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow" }, "Upload"), sim), drop, input,
+  return h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow" }, "Upload"), sim), drop, ocrOff, input,
     h("div", { class: "row", style: "margin-top:10px" }, sampleSel,
       h("button", { onclick: async () => {
         if (!sampleSel.value) return;

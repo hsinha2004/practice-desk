@@ -26,6 +26,9 @@ MAX_QUEUED_JOBS_TOTAL = _int("PD_MAX_QUEUED_JOBS_TOTAL", 1000)  # all firms toge
 
 # Processing.
 OCR_DPI = _int("PD_OCR_DPI", 200)
+# OCR needs 400-950 MB per scanned page. Hosts with less memory turn it off: scans then fail at once with `ocr_disabled`
+# (unless their exact bytes were prebuilt, see PREBUILT_DIR); text-layer PDFs are unaffected.
+OCR_ENABLED = _flag("PD_OCR_ENABLED", "1")
 OCR_DOC_BUDGET_SECONDS = _int("PD_OCR_DOC_BUDGET_SECONDS", 600)
 WORKER_THREADS = _int("PD_WORKER_THREADS", 2)
 FIRM_MAX_CONCURRENCY = _int("PD_FIRM_MAX_CONCURRENCY", 1)
@@ -47,6 +50,9 @@ SECURE_COOKIES = _flag("PD_SECURE_COOKIES", "0")
 # A public deployment (secure cookies on) never falls back to the default password printed in this repo.
 DEMO_PASSWORD = os.environ.get("PD_DEMO_PASSWORD") or ("" if SECURE_COOKIES else "practice-desk-demo")
 SEED_DEMO = _flag("PD_SEED_DEMO", "1")
+# Extraction output of the bundled fixtures, made at image build (scripts/prebuild.py), keyed by sha256. Lets a 0.1-CPU host
+# re-seed the demo in seconds; any other upload still runs the full pipeline. Unset = always extract.
+PREBUILT_DIR = Path(os.environ["PD_PREBUILT_DIR"]) if os.environ.get("PD_PREBUILT_DIR") else None
 DEMO_FAULTS = _flag("PD_DEMO_FAULTS", "1")
 SESSION_DAYS = _int("PD_SESSION_DAYS", 7)
 

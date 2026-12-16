@@ -122,6 +122,16 @@ def _load_reusable(doc):
     return None
 
 
+def _load_prebuilt(doc):
+    if not config.PREBUILT_DIR:
+        return None
+    try:
+        ex = json.loads((config.PREBUILT_DIR / f"{doc['sha256']}.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return ex if ex.get("pipeline_version") == config.PIPELINE_VERSION else None
+
+
 def _stage_extract(conn, j, doc):
     from app.extract.pipeline import extract
     ex = _load_reusable(doc)
@@ -130,8 +140,9 @@ def _stage_extract(conn, j, doc):
     else:
         if j["fault"] == "extract_transient_once" and j["attempts"] == 1:
             raise TransientError("simulated_transient", "Simulated transient OCR outage (demo fault, first attempt only)")
-        data = (config.DATA_DIR / doc["storage_path"]).read_bytes()
-        ex = extract(data, doc["mime"], progress=lambda d, t: _renew(conn, j, d, t))
+        prebuilt = _load_prebuilt(doc)
+        ex = prebuilt or extract((config.DATA_DIR / doc["storage_path"]).read_bytes(), doc["mime"],
+                                 progress=lambda d, t: _renew(conn, j, d, t))
         ex.update({"document_id": doc["id"], "sha256": doc["sha256"], "filename": doc["filename"]})
         p = config.extraction_path(doc["id"])
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -141,7 +152,8 @@ def _stage_extract(conn, j, doc):
         routes = sorted({pg["route"] for pg in ex["pages"]})
         event(conn, j["id"], doc["id"], "extracted",
               f"{ex['page_count']} page(s) via {', '.join(routes)} in {ex['timing_seconds']}s; type {ex['doc_type']}; "
-              f"{len(ex['review_flags'])} review flag(s)")
+              f"{len(ex['review_flags'])} review flag(s)"
+              + ("; bundled demo file: this output was made at image build by the same pipeline version" if prebuilt else ""))
     t = db.now()
     with db.tx(conn):
         conn.execute("UPDATE jobs SET stage='index', updated_at=? WHERE id=?", (t, j["id"]))

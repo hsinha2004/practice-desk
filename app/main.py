@@ -174,7 +174,7 @@ def me(user=Depends(user_dep)):
     ws = auth.accessible_workspaces(c, user)
     for f in firms:
         f["workspaces"] = [{"id": w["id"], "name": w["name"]} for w in ws if w["firm_id"] == f["id"]]
-    return {"user": user, "firms": firms}
+    return {"user": user, "firms": firms, "ocr_enabled": config.OCR_ENABLED}
 
 
 @app.post("/api/invites/{token}/accept")

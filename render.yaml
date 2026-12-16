@@ -1,0 +1,18 @@
+# Render Blueprint for the live demo. Free plan: 512 MB, 0.1 CPU, sleeps after 15 minutes idle (about a minute to wake).
+services:
+  - type: web
+    name: practice-desk
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    healthCheckPath: /api/health
+    envVars:
+      - key: PD_DEMO_PASSWORD
+        generateValue: true  # random, kept by Render (Environment tab); never in the repo
+      - key: PD_SECURE_COOKIES
+        value: "1"
+      - key: PD_WORKER_THREADS
+        value: "1"
+      - key: PD_OCR_ENABLED
+        value: "0"  # one scanned page needs 400-950 MB; the bundled samples come from prebuilt/

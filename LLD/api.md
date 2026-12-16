@@ -58,7 +58,7 @@ A request body over 20 × 25 MB is refused with HTTP `413` by the middleware bef
 Duplicate check, limits and insert run in one `BEGIN IMMEDIATE` transaction, so two parallel batches cannot pass the 50-PDF limit together.
 Processing failure codes appear on the document with `failed_stage`. Extraction: `unreadable_pdf`, `encrypted_pdf`,
 `empty_pdf`, `too_many_pages`, `unreadable_image`, `image_too_large`, `image_too_small`, `unreadable_page`, `time_budget`,
-`ocr_unavailable`, `internal_error`. Indexing: `simulated_transient` or `internal_error`. A lost lease that hits the attempt cap gives `worker_lost`.
+`ocr_unavailable`, `ocr_disabled` (OCR is turned off on this host, `PD_OCR_ENABLED=0`; permanent), `internal_error`. Indexing: `simulated_transient` or `internal_error`. A lost lease that hits the attempt cap gives `worker_lost`.
 
 Document status values: `queued` → `processing` (with `stage`: `extract` or `index`, plus `pages_done/pages_total`) → `ready` | `failed` (with `failed_stage`: `extraction` or `indexing`).
 

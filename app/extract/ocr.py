@@ -12,6 +12,9 @@ import threading
 import cv2
 import numpy as np
 
+from app import config
+from app.errors import PermanentError
+
 _local = threading.local()
 
 ILLEGIBLE_BELOW = 0.60   # text withheld (not transcribed, not searchable), region flagged
@@ -40,6 +43,9 @@ def _engine():
 
 
 def _run(img):
+    if not config.OCR_ENABLED:  # permanent: retrying on the same host cannot help
+        raise PermanentError("ocr_disabled", "This page needs OCR, which is turned off on this host (too little memory). "
+                                             "Text-layer PDFs and the bundled samples work here.")
     try:
         r = _engine()(img)
     except OCRUnavailable:

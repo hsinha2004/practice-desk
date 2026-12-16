@@ -128,11 +128,13 @@ Measured on the evaluation machine (8 logical CPUs, 1 worker thread, 2 ONNX thre
 | OCR page (scan / photo / handwriting) | 3.8–9 s (2-page timber scan 18.3 s) | ~450–900 pages/h |
 | Whole demo seed: 14 docs / 47 pages, 6 OCR pages | 50 s end to end, including indexing | |
 | Query (structured / passage / cache hit) | ~1–5 ms / 15–90 ms / <1 ms | hundreds of QPS per API process |
+| Worker memory (peak RSS, measured in the Linux image) | text-layer document ≈ 90 MB; one OCR page 400–950 MB (the 2-page timber scan is the worst) | API process ≈ 65 MB |
 
 **Sizing a busy filing week.** Take 30 firms, each uploading a full 50-PDF workspace of about 4 pages per document, with 30% of pages scanned.
 That is 6,000 pages, of which 1,800 are OCR pages. At about 7 s each that is ≈ 3.5 worker-hours of OCR, while the text pages total ≈ 4 minutes.
 With 4 workers (8 vCPU) the backlog clears in under an hour, and the per-firm cap keeps each firm's first documents flowing within minutes.
-OCR is the only resource that matters for capacity; scale workers on *oldest waiting age*.
+OCR is the only resource that matters for capacity; scale workers on *oldest waiting age*. Give each OCR worker thread about 1 GB of memory.
+Shrinking the detector to 1280 px saves only about half of that and adds false review flags (17 instead of 9 on the timber scan), so it was not used.
 
 **Storage.** The blob is the original bytes. The extraction JSON is about 10–50 KB per OCR page and up to ≈ 100 KB per dense text page
 (the register is 740 KB for 7 pages because every cell carries a box). The index is about 1–2 KB of text per chunk; the demo corpus is 895 chunks.
@@ -160,6 +162,7 @@ OCR is the only resource that matters for capacity; scale workers on *oldest wai
 | Situation | Behaviour |
 |---|---|
 | OCR slow | A heartbeat renews the lease while the job runs, so slow is not mistaken for dead. Progress (`3/7 pages`) is visible. Past the per-document budget the job fails as `time_budget` (transient: retried, then Failed in extraction). Queries are unaffected because no OCR or model call is on the query path. |
+| Host too small for OCR (the free demo host: 512 MB, 0.1 CPU) | `PD_OCR_ENABLED=0`. A page that needs OCR fails at once with `ocr_disabled` (permanent: no retries burn the tiny CPU), and the upload box says so before anyone uploads. Text-layer PDFs are unaffected. The bundled fixtures come from `prebuilt/`: the same pipeline's output, made in the same Linux image and keyed by sha256 + pipeline version (a test fails if it goes stale), so a cold start re-seeds in seconds instead of minutes. |
 | OCR engine unavailable (model load error, ONNX crash) | `OCRUnavailable` is treated as transient: retried with backoff up to 3 attempts, then **Failed in extraction** with the reason. Text-layer documents keep processing. Already-indexed documents stay searchable. |
 | Worker process dies mid-job | The lease expires, `recover_expired` re-queues the job, and the next worker resumes at the failed stage. Extraction output is reused if its `sha256` and pipeline version match. |
 | Indexing fails after a partial write | Chunks are written invisibly. A retry deletes them and rewrites them in one transaction, then publishes. No duplicates and no half-visible index (verified by evaluation check B4). |
@@ -174,7 +177,7 @@ OCR is the only resource that matters for capacity; scale workers on *oldest wai
 | Extractive answers (no LLM) | $0 per query; deterministic; no hallucinated values | An LLM could phrase answers **over the same cited evidence** (≈ $0.002–0.02 per query). The cache key already includes an answer-model version, so adding one invalidates cleanly. |
 | SQLite + FTS5 on one volume | Free-tier friendly, with no separate database to run | Move to Postgres (RLS on `firm_id`, `tsvector` or `pgvector`) and object storage once there are several API nodes or more than ≈ 50 GB. |
 | Reuse cache | Saves repeated retrieval per (firm, workspace, question, index version) | A shared Redis cache with the same key once there are several API nodes. |
-| Single container (API + worker) on a free host | $0; data is lost on host restart unless a volume is attached | Separate API and worker deployments, with workers on spot or preemptible CPU (leases make preemption safe). |
+| Single container (API + worker) on a free host | $0 (Render free: 512 MB, 0.1 CPU, sleeps after 15 min idle, so OCR is off there, see §8); data is lost on host restart unless a volume is attached. Live OCR needs about 1 GB per worker thread, for example Render Standard or Hugging Face PRO with CPU Basic (2 vCPU, 16 GB) | Separate API and worker deployments, with workers on spot or preemptible CPU (leases make preemption safe). |
 
 ## 10. Scale-out path (no contract changes)
 
