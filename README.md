@@ -7,7 +7,7 @@ document, page and highlighted region it came from, and says "Not found in the i
 
 - **Live demo:** https://practice-desk-he0j.onrender.com (Render free plan: the first visit after 15 idle minutes takes about a minute
   to wake; see [Deploy](#deploy) for what that host can and cannot do). The demo credentials are in the private submission form.
-- **Release:** tag [`v1.2.0`](https://github.com/hsinha2004/practice-desk/releases/tag/v1.2.0); the live demo is deployed from that commit
+- **Release:** tag [`v1.2.1`](https://github.com/hsinha2004/practice-desk/releases/tag/v1.2.1); the live demo is deployed from that commit
 - **Design:** [`HLD/`](HLD/README.md) covers architecture, tenancy, capacity, signals, degradation and cost. [`LLD/`](LLD/README.md) covers API, data model, access checks, job states, citations and sequence.
 - **Evaluation:** [`EVALUATION.md`](EVALUATION.md) has 30 repeatable checks (30 pass), with input, expected, observed and a note for each, plus the limitations found.
 - **Implementation note:** [`IMPLEMENTATION_NOTES.md`](IMPLEMENTATION_NOTES.md)

@@ -169,7 +169,7 @@ function viewLogin(msg) {
         h("a", { href: location.href, target: "_blank", rel: "noopener" }, "open Practice Desk ↗")),
       msg && h("div", { class: "alert info" }, msg), form,
       h("p", { class: "muted" }, "New practice? ", h("a", { href: "#/signup" }, "Create one (self-serve)"))),
-    h("div", { class: "card tight demo-users" }, h("div", { class: "muted" }, "Demo accounts (password in the submission notes / README):"),
+    h("div", { class: "card tight demo-users" }, h("div", { class: "muted" }, "Demo accounts (the password is in the submission notes; it is never in the repository):"),
       DEMO_USERS.map(([e, d]) => h("button", { type: "button", title: d, onclick: () => { email.value = e; pw.focus(); } }, e)),
       h("div", { class: "faint", style: "font-size:12px;margin-top:6px" }, "Use two browsers (or a private window) to hold two sessions at once."))));
 }
