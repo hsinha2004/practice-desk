@@ -574,7 +574,7 @@ function alertBox(el, msg) { el.replaceChildren(h("div", { class: "alert bad" },
 async function viewOps(t) {
   S.wsInfo = null;
   const box = h("div", { class: "card" }, "Loading…");
-  shell("ops", banner("Operations", "Backlog and latency signals behind the HLD alerts. Aggregates only: no tenant content."), box);
+  shell("ops", banner("Operations", "Backlog and latency signals behind the HLD alerts, for your firms only. Aggregates: no document content."), box);
   async function tick() {
     if (!alive(t)) return;
     const m = await api("/api/ops/metrics");

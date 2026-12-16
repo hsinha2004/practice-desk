@@ -49,7 +49,7 @@ Sign in with the demo accounts from the submission form. The seeded tenants:
    (other firm): both get *Access denied* (404). While Ledgerline's uploads process, sign in as `sam@…` in a second browser and ask
    questions: Harbourview's answers stay instant (evaluation check B7).
 
-The **Operations** page shows queue depth, oldest waiting job, per-firm running jobs, p50/p95 latencies and the cache hit ratio.
+The **Operations** page shows queue depth, oldest waiting job, per-firm running jobs, p50/p95 latencies and the cache hit ratio, for the firms you belong to only.
 
 ## Run locally
 
@@ -89,8 +89,8 @@ committed). Open the app at that URL in its own tab. The free tier has no persis
 ## Tests and evaluation
 
 ```bash
-pytest -q                     # 40 tests: dedup, status transitions, retries/idempotency, lease recovery, fairness,
-                              # access control over HTTP, extraction validation (missing vs zero, mismatch), answers, cache
+pytest -q                     # 46 tests: dedup, queue caps, status transitions, retries/idempotency, lease recovery + heartbeat, fairness,
+                              # access control over HTTP, download names, size limits, extraction validation (missing vs zero, mismatch), answers, cache
 python -m eval.run_eval       # 30 end-to-end checks on all fixtures; writes EVALUATION.md + eval/results.json (~2 min)
 ```
 
@@ -103,8 +103,9 @@ python -m eval.run_eval       # 30 end-to-end checks on all fixtures; writes EVA
 | Pages per PDF | 60 | `too_many_pages` (Failed in extraction) |
 | Image size | 40 MP max, 50 px min side | `image_too_large`, `image_too_small` |
 | PDFs per client workspace | 50 | `workspace_pdf_limit` |
-| Files per upload batch | 20 | HTTP 400 |
+| Files per upload batch | 20 | HTTP 400; a request body larger than 20 × 25 MB is refused with HTTP 413 before it is read |
 | Queued jobs per firm | 200 | `firm_queue_full` |
+| Queued jobs, all firms together | 1,000 | `system_busy` (open sign-up cannot flood the workers) |
 | Unreadable or encrypted or empty PDF | | `unreadable_pdf`, `encrypted_pdf`, `empty_pdf` (Failed in extraction, no retries) |
 
 All limits can be configured through environment variables (`.env.example`).

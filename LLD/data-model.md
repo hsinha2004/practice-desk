@@ -28,7 +28,7 @@ erDiagram
   ASSIGNMENTS { text workspace_id PK; text user_id PK }
   INVITES { text token_hash PK; text firm_id; text email; text role; text workspace_id; real expires_at; real accepted_at }
   SESSIONS { text token_hash PK; text user_id; real expires_at }
-  DOCUMENTS { text id PK; text firm_id; text workspace_id; text sha256 "UNIQUE(workspace_id, sha256)"; text status; text stage; text failed_stage; text error_code; int pages_done; text extraction_path }
+  DOCUMENTS { text id PK; text firm_id; text workspace_id; text sha256 "UNIQUE(workspace_id, sha256)"; text status; text stage; text failed_stage; text error_code; int pages_done }
   JOBS { text id PK; text document_id UK; text firm_id; text state; text stage; int attempts; int max_attempts; real next_run_at; text lease_owner; real lease_expires_at; text fault }
   JOB_EVENTS { int id PK; text document_id; text event; text detail }
   CHUNKS { int id PK; text document_id; text workspace_id; text firm_id; int page; text kind; text heading; text body; text sentences_json; text bbox_json }
@@ -43,12 +43,12 @@ erDiagram
 | `users` | Email is unique and case-insensitive. `password_hash` is `scrypt$salt$hash` (scrypt n=2^14, r=8, p=1, 16-byte salt). |
 | `memberships` | One role per (firm, user). Owners and admins see every workspace in the firm; accountants and clients see only assigned ones. |
 | `workspaces.index_version` | Incremented **in the same transaction** that makes a document Ready. It is part of the cache key. |
-| `invites` / `sessions` | Only the SHA-256 of a token is stored; the raw token exists only in the link or cookie. |
+| `invites` / `sessions` | Only the SHA-256 of a token is stored; the raw token exists only in the link or cookie. Expired sessions are deleted at each new sign-in. |
 | `documents` | `UNIQUE(workspace_id, sha256)` is the dedup rule (see [jobs.md](jobs.md)). `summary_json` holds the list-view summary (routes, flag count, reconciliation status). |
 | `jobs` | One job per document (`document_id UNIQUE`), so a retry reuses the same row and the job id is stable. |
 | `chunks` / `chunks_fts` | FTS5 with the porter + unicode61 tokenizer. Columns: `heading`, `body`, and `boiler` (boilerplate sentences, down-weighted). Rows are written before publish; visibility comes from `documents.status='ready'`. |
 | `facts` | Per-document structured facts for the answer layer: parties by role with GSTIN and evidence, the invoice summary, and line items with page and box. |
-| `query_log` | Latency and cache-hit flag per query, used by the metrics. No question text is stored. |
+| `query_log` | Latency and cache-hit flag per query, used by the metrics. No question text is stored. Trimmed to the last ~10,000 rows. |
 
 **On disk (`PD_DATA_DIR`):**
 

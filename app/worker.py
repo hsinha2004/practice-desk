@@ -6,12 +6,13 @@ Job life cycle (documents.status shown to users in brackets):
 
   * Claiming is fair: at most PD_FIRM_MAX_CONCURRENCY running jobs per firm, and the firm served least
     recently goes first, so one firm's 50-file batch cannot starve another firm's single upload.
-  * Leases: a claimed job holds a lease renewed after every page. If the worker dies, the lease expires and
+  * Leases: a claimed job holds a lease, renewed by a heartbeat while the job runs (so one slow page is not
+    mistaken for a dead worker) and after every page. If the worker dies, the lease expires and
     recover_expired() puts the job back (the attempt counts toward the cap). Nothing is lost on restart:
     blobs, extraction JSON, job rows and events are all on disk.
   * Stages are checkpointed: extraction output is saved before indexing, so a retry after an indexing
     failure reuses it instead of OCR-ing again.
-  * Retries: transient errors back off 2s, 4s, 8s... up to PD_MAX_ATTEMPTS attempts, then Failed.
+  * Retries: transient errors back off 2s, 4s (2^attempt, capped at 60s) up to PD_MAX_ATTEMPTS attempts, then Failed.
     Permanent errors (corrupt or unsupported file) fail immediately. No infinite loops.
 """
 import json
@@ -87,12 +88,30 @@ def _renew(conn, j, done=None, total=None):
         raise LeaseLost(f"lease on {j['id']} was taken over")
 
 
-def _extraction_path(doc):
-    return config.DATA_DIR / "extractions" / f"{doc['id']}.json"
+class _Heartbeat(threading.Thread):
+    """Renews the job lease every LEASE_SECONDS/3 while the job runs. Stops when the job ends, when the lease was
+    taken over, or after the processing budget (so a hung job still loses its lease and is recovered)."""
+
+    def __init__(self, j):
+        super().__init__(daemon=True, name=f"lease-{j['id']}")
+        self.j, self.done = j, threading.Event()
+
+    def run(self):
+        conn, started = db.connect(), time.time()
+        try:
+            while not self.done.wait(config.LEASE_SECONDS / 3) and time.time() - started < config.OCR_DOC_BUDGET_SECONDS * 1.5:
+                t = db.now()
+                with db.tx(conn):
+                    n = conn.execute("UPDATE jobs SET lease_expires_at=? WHERE id=? AND lease_owner=? AND state='running'",
+                                     (t + config.LEASE_SECONDS, self.j["id"], self.j["lease_owner"])).rowcount
+                if not n:
+                    return
+        finally:
+            db.reset_connection()
 
 
 def _load_reusable(doc):
-    p = _extraction_path(doc)
+    p = config.extraction_path(doc["id"])
     if p.exists():
         try:
             ex = json.loads(p.read_text())
@@ -114,9 +133,9 @@ def _stage_extract(conn, j, doc):
         data = (config.DATA_DIR / doc["storage_path"]).read_bytes()
         ex = extract(data, doc["mime"], progress=lambda d, t: _renew(conn, j, d, t))
         ex.update({"document_id": doc["id"], "sha256": doc["sha256"], "filename": doc["filename"]})
-        p = _extraction_path(doc)
+        p = config.extraction_path(doc["id"])
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp")
+        tmp = p.with_name(f"{p.name}.{os.getpid()}-{threading.get_ident()}.tmp")  # private temp: two workers never share one
         tmp.write_text(json.dumps(ex))
         os.replace(tmp, p)
         routes = sorted({pg["route"] for pg in ex["pages"]})
@@ -126,8 +145,8 @@ def _stage_extract(conn, j, doc):
     t = db.now()
     with db.tx(conn):
         conn.execute("UPDATE jobs SET stage='index', updated_at=? WHERE id=?", (t, j["id"]))
-        conn.execute("""UPDATE documents SET stage='index', page_count=?, doc_type=?, title=?, extraction_path=?, updated_at=?
-                        WHERE id=?""", (ex["page_count"], ex["doc_type"], ex.get("title"), str(_extraction_path(doc)), t, doc["id"]))
+        conn.execute("""UPDATE documents SET stage='index', page_count=?, doc_type=?, title=?, updated_at=?
+                        WHERE id=?""", (ex["page_count"], ex["doc_type"], ex.get("title"), t, doc["id"]))
     j["stage"] = "index"
     return ex
 
@@ -182,6 +201,8 @@ def _retry_or_fail(conn, j, code, msg):
 
 def run_job(conn, j):
     doc = db.row(conn, "SELECT * FROM documents WHERE id=?", j["document_id"])
+    beat = _Heartbeat(j)
+    beat.start()
     try:
         ex = None
         if j["stage"] == "extract":
@@ -206,6 +227,9 @@ def run_job(conn, j):
     except Exception as e:  # unknown: treat as transient, bounded by the attempt cap
         log.exception("job %s failed", j["id"])
         _retry_or_fail(conn, j, "internal_error", f"{type(e).__name__}: {e}")
+    finally:
+        beat.done.set()
+        beat.join()
 
 
 def process_next(conn=None, worker_id=WORKER_ID):

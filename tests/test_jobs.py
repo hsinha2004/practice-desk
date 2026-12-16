@@ -1,7 +1,10 @@
 """Background processing: status transitions, failure isolation, safe retries, lease recovery, fairness, ready-only search."""
+import threading
+import time
+
 from app import config, db, ingest, worker
 from app.search import answer, retrieve
-from tests.conftest import FIX, drain, owner_id, simple_pdf, ws
+from tests.conftest import FIX, H, drain, login, owner_id, simple_pdf, ws
 
 CORRUPT = (FIX / "04_OCR_And_Recovery" / "corrupted_invoice_expected_failure.pdf").read_bytes()
 TEXT_INVOICE = (FIX / "04_OCR_And_Recovery" / "01_text_invoice.pdf").read_bytes()
@@ -73,7 +76,7 @@ def test_index_retry_does_not_duplicate_output(fresh):
     assert facts == db.row(fresh, "SELECT COUNT(*) AS n FROM facts WHERE document_id=?", clean)["n"]
 
 
-def test_retry_limit_then_manual_retry(fresh):
+def test_retry_limit_then_manual_retry(fresh, client):
     d = _accept("jt.pdf", TEXT_INVOICE, fault="index_transient_always")
     drain()
     doc = _doc(d)
@@ -83,13 +86,32 @@ def test_retry_limit_then_manual_retry(fresh):
     # never searchable while failed, even though chunks were written
     w = ws("Juniper Transit")
     assert not [p for p in retrieve.search(fresh, w, "Northbay Supplies handling")["passages"] if p["document_id"] == d]
-    # manual retry (fault cleared) resumes at indexing with the saved extraction
-    fresh.execute("UPDATE jobs SET state='queued', attempts=0, next_run_at=0, fault=NULL WHERE document_id=?", (d,))
-    fresh.execute("UPDATE documents SET status='queued' WHERE id=?", (d,))
+    # the Retry button: clears the simulated fault, resets the attempt budget, resumes at indexing
+    login(client, "priya@ledgerline.test")
+    r = client.post(f"/api/workspaces/{w['id']}/documents/{d}/retry", headers=H)
+    assert r.status_code == 200, r.text
+    assert client.post(f"/api/workspaces/{w['id']}/documents/{d}/retry", headers=H).status_code == 409  # only Failed can be retried
     drain()
     assert _doc(d)["status"] == "ready"
     assert _events(d)[-4:] == ["started", "extraction_reused", "index_written", "ready"]
     assert _chunks(d)[2] == 0  # earlier failed index attempts left no orphan FTS rows
+
+
+def test_slow_page_keeps_its_lease(fresh, monkeypatch):
+    """One page slower than the whole lease must not be handed to a second worker while the first still runs."""
+    monkeypatch.setattr(config, "LEASE_SECONDS", 1.5)  # heartbeat every 0.5 s
+    from app.extract import pipeline
+    real = pipeline.extract
+    monkeypatch.setattr(pipeline, "extract", lambda *a, **k: (time.sleep(3), real(*a, **k))[1])  # no progress for 2x the lease
+    d = _accept("jt.pdf", TEXT_INVOICE)
+    j = worker.claim(fresh, "slow-but-alive")
+    t = threading.Thread(target=lambda: (worker.run_job(db.connect(), j), db.reset_connection()))
+    t.start()
+    time.sleep(2.5)  # past the original lease expiry
+    worker.recover_expired(fresh)
+    assert db.row(fresh, "SELECT state, lease_owner FROM jobs WHERE id=?", j["id"]) == {"state": "running", "lease_owner": "slow-but-alive"}
+    t.join(30)
+    assert _doc(d)["status"] == "ready" and "lease_expired" not in _events(d)
 
 
 def test_expired_lease_is_recovered(fresh):

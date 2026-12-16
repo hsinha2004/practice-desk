@@ -60,3 +60,13 @@ def test_workspace_pdf_limit(fresh, monkeypatch):
 
 def test_unknown_fault_rejected(fresh):
     assert _accept("f.pdf", make_pdf([(50, 50, "x")]), fault="drop_database")["code"] == "bad_fault"
+
+
+def test_queue_caps_per_firm_and_overall(fresh, monkeypatch):
+    monkeypatch.setattr(config, "MAX_QUEUED_JOBS_PER_FIRM", 2)
+    monkeypatch.setattr(config, "MAX_QUEUED_JOBS_TOTAL", 3)
+    assert [_accept(f"{i}.pdf", simple_pdf(f"note {i}"))["status"] for i in range(3)] == ["accepted", "accepted", "rejected"]
+    assert _accept("x.pdf", simple_pdf("note x"))["code"] == "firm_queue_full"
+    assert _accept("p.pdf", simple_pdf("pine 1"), "Pine Studio")["status"] == "accepted"  # other firm still has room
+    assert _accept("q.pdf", simple_pdf("pine 2"), "Pine Studio")["code"] == "system_busy"
+    assert db.row(fresh, "SELECT COUNT(*) AS n FROM documents")["n"] == 3  # rejected uploads leave no record

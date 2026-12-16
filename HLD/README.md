@@ -65,7 +65,7 @@ everywhere:
 1. **Upload.** The API sniffs the type from the bytes, enforces the limits, and hashes the file with SHA-256.
    The first upload of those bytes in that workspace writes the blob atomically and inserts `document(queued)` plus `job(queued)` in one transaction.
    The API returns `202` with a stable `document_id` straight away; a repeat of the same bytes returns `duplicate` with the existing id.
-2. **Process.** A worker claims the job with a lease, extracts it page by page (renewing the lease and reporting progress after each page),
+2. **Process.** A worker claims the job with a lease, extracts it page by page (a heartbeat renews the lease while it works, and progress is reported after each page),
    and saves the extraction JSON. It then writes chunks, the FTS index and facts. These rows are invisible until **publish**:
    one transaction sets `status=ready`, bumps `workspace.index_version` and drops that workspace's cache entries.
 3. **Ask.** The API checks access, then builds the cache key from the current `index_version`. On a miss it answers from
@@ -105,7 +105,7 @@ difference is reported with the printed value kept as printed.
 
 ## 5. Backlog and query signals
 
-All of these are exposed without tenant content at `GET /api/ops/metrics` and on the **Operations** page.
+All of these are exposed without document content at `GET /api/ops/metrics` and on the **Operations** page, scoped to the caller's own firms (the operator runs the same queries without the firm filter).
 
 | Signal | Source | Alert / action |
 |---|---|---|
@@ -146,18 +146,20 @@ OCR is the only resource that matters for capacity; scale workers on *oldest wai
 | PDFs per client workspace | 50 | Brief requirement; keeps each workspace index small |
 | Files per batch request | 20 | Bounds request memory |
 | Waiting jobs per firm | 200 | One firm cannot fill the queue (`firm_queue_full`) |
+| Waiting jobs, all firms | 1,000 | Open sign-up cannot flood the workers (`system_busy`) |
+| Request body | 20 × 25 MB | Refused with 413 before parsing, so one request cannot fill the disk |
 | Concurrent jobs per firm | 1 (`PD_FIRM_MAX_CONCURRENCY`) | Fair claim: least-recently-served firm first |
 | Processing time budget per document | 600 s | A pathological file cannot hold a worker forever |
 | Attempts per job | 3, backoff 2 s → 4 s | No infinite retry loops |
-| Lease | 90 s, renewed after every page | A dead worker's job is re-queued within about 90 s |
+| Lease | 90 s, renewed every 30 s by a heartbeat and after every page | A dead worker's job is re-queued within about 90 s; a slow but live one is not |
 | Answer cache | 2,000 entries, TTL 900 s, LRU | Bounded memory and disk |
-| Login / sign-up attempts | 10 per 5 min per email | Brute-force damping |
+| Login / sign-up attempts | 10 failed logins (10 sign-ups) per 5 min per email | Brute-force damping without locking out a shared demo account |
 
 ## 8. Degradation: OCR or model slow or unavailable
 
 | Situation | Behaviour |
 |---|---|
-| OCR slow | The lease is renewed after each page, so slow is not mistaken for dead. Progress (`3/7 pages`) is visible. Past the per-document budget the job fails as `time_budget` (transient: retried, then Failed in extraction). Queries are unaffected because no OCR or model call is on the query path. |
+| OCR slow | A heartbeat renews the lease while the job runs, so slow is not mistaken for dead. Progress (`3/7 pages`) is visible. Past the per-document budget the job fails as `time_budget` (transient: retried, then Failed in extraction). Queries are unaffected because no OCR or model call is on the query path. |
 | OCR engine unavailable (model load error, ONNX crash) | `OCRUnavailable` is treated as transient: retried with backoff up to 3 attempts, then **Failed in extraction** with the reason. Text-layer documents keep processing. Already-indexed documents stay searchable. |
 | Worker process dies mid-job | The lease expires, `recover_expired` re-queues the job, and the next worker resumes at the failed stage. Extraction output is reused if its `sha256` and pipeline version match. |
 | Indexing fails after a partial write | Chunks are written invisibly. A retry deletes them and rewrites them in one transaction, then publishes. No duplicates and no half-visible index (verified by evaluation check B4). |

@@ -544,7 +544,9 @@ def ask(conn, ws, question, document_id=None):
                         "ttl_seconds": config.CACHE_TTL_SECONDS}
     ms = (time.perf_counter() - t0) * 1000
     res["latency_ms"] = round(ms, 1)
-    conn.execute("INSERT INTO query_log (workspace_id, at, ms, cache_hit) VALUES (?,?,?,?)", (ws["id"], now, ms, int(bool(hit))))
+    cur = conn.execute("INSERT INTO query_log (workspace_id, at, ms, cache_hit) VALUES (?,?,?,?)", (ws["id"], now, ms, int(bool(hit))))
+    if cur.lastrowid % 1000 == 0:  # keep the latency log bounded (metrics read the last 500 rows)
+        conn.execute("DELETE FROM query_log WHERE id <= ?", (cur.lastrowid - 10000,))
     res["scope"] = scope(conn, ws, document_id)
     return res
 

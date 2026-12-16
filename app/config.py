@@ -22,6 +22,7 @@ MAX_PDFS_PER_WORKSPACE = _int("PD_MAX_PDFS_PER_WORKSPACE", 50)
 MAX_FILES_PER_BATCH = _int("PD_MAX_FILES_PER_BATCH", 20)
 MAX_IMAGE_PIXELS = _int("PD_MAX_IMAGE_PIXELS", 40_000_000)
 MAX_QUEUED_JOBS_PER_FIRM = _int("PD_MAX_QUEUED_JOBS_PER_FIRM", 200)
+MAX_QUEUED_JOBS_TOTAL = _int("PD_MAX_QUEUED_JOBS_TOTAL", 1000)  # all firms together: open sign-up cannot flood the workers
 
 # Processing.
 OCR_DPI = _int("PD_OCR_DPI", 200)
@@ -47,3 +48,8 @@ SEED_DEMO = _flag("PD_SEED_DEMO", "1")
 DEMO_FAULTS = _flag("PD_DEMO_FAULTS", "1")
 SECURE_COOKIES = _flag("PD_SECURE_COOKIES", "0")
 SESSION_DAYS = _int("PD_SESSION_DAYS", 7)
+
+
+def extraction_path(document_id):
+    """Where a document's extraction JSON lives. Derived, never stored, so moving PD_DATA_DIR keeps working."""
+    return DATA_DIR / "extractions" / f"{document_id}.json"

@@ -55,7 +55,7 @@ def doc(wsname, filename):
 
 
 def ex_of(d):
-    return json.loads(Path(d["extraction_path"]).read_text())
+    return json.loads(config.extraction_path(d["id"]).read_text())
 
 
 def ask(wsname, q, doc_id=None):

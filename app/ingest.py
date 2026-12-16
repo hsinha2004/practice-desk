@@ -3,13 +3,14 @@ The caller gets a stable document id + job id immediately; extraction and indexi
 
 Dedup rule: identity is (workspace, SHA-256 of the bytes). The filename is metadata, never identity:
   * same bytes again in the same workspace -> the existing document is returned (duplicate=true), no new
-    record, no new search hits (enforced by UNIQUE(workspace_id, sha256), race-safe);
+    record, no new search hits. Checked inside a BEGIN IMMEDIATE transaction (writers take turns, across
+    processes too) and backed by UNIQUE(workspace_id, sha256);
   * a different file with the same filename -> a new document;
   * the same bytes in a different workspace or firm -> an independent document (tenants never share records).
 """
 import hashlib
 import os
-import sqlite3
+import uuid
 from pathlib import Path
 
 from app import config, db
@@ -51,41 +52,40 @@ def accept(conn, ws, user_id, filename, data, fault=None):
     if fault and (not config.DEMO_FAULTS or fault not in FAULTS):
         return {"filename": filename, "status": "rejected", "code": "bad_fault", "reason": "unknown or disabled fault simulation"}
     sha = hashlib.sha256(data).hexdigest()
-    existing = db.row(conn, "SELECT id, status FROM documents WHERE workspace_id=? AND sha256=?", ws["id"], sha)
-    if existing:
-        return _dup(existing, filename)
-    if mime == "application/pdf":
-        n = db.row(conn, "SELECT COUNT(*) AS n FROM documents WHERE workspace_id=? AND mime='application/pdf'", ws["id"])["n"]
-        if n >= config.MAX_PDFS_PER_WORKSPACE:
-            return {"filename": filename, "status": "rejected", "code": "workspace_pdf_limit",
-                    "reason": f"This workspace already holds {n} PDFs (limit {config.MAX_PDFS_PER_WORKSPACE})"}
-    queued = db.row(conn, "SELECT COUNT(*) AS n FROM jobs WHERE firm_id=? AND state IN ('queued','retry_wait','running')", ws["firm_id"])["n"]
-    if queued >= config.MAX_QUEUED_JOBS_PER_FIRM:
-        return {"filename": filename, "status": "rejected", "code": "firm_queue_full",
-                "reason": "Your firm has too many files waiting; try again when the current batch finishes"}
-
     ext = next(e for m, mm, e in MAGIC if mm == mime)
     rel = Path("blobs") / ws["firm_id"] / ws["id"] / f"{sha}{ext}"
-    path = config.DATA_DIR / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
-        tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(data)
-        os.replace(tmp, path)  # atomic: a crash never leaves a half-written blob under the final name
     doc_id, job_id, t = db.new_id("doc"), db.new_id("job"), db.now()
-    try:
-        with db.tx(conn):
-            conn.execute("""INSERT INTO documents (id, firm_id, workspace_id, filename, mime, size_bytes, sha256, storage_path,
-                            status, stage, uploaded_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                         (doc_id, ws["firm_id"], ws["id"], filename, mime, len(data), sha, str(rel), "queued", "extract", user_id, t, t))
-            conn.execute("""INSERT INTO jobs (id, document_id, firm_id, workspace_id, state, stage, attempts, max_attempts,
-                            next_run_at, fault, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-                         (job_id, doc_id, ws["firm_id"], ws["id"], "queued", "extract", 0, config.MAX_ATTEMPTS, t, fault, t, t))
-            conn.execute("INSERT INTO job_events (job_id, document_id, at, event, detail) VALUES (?,?,?,?,?)",
-                         (job_id, doc_id, t, "queued", f"{filename} ({len(data):,} bytes, sha256 {sha[:12]})" + (f"; simulated fault: {fault}" if fault else "")))
-    except sqlite3.IntegrityError:  # a concurrent upload of the same bytes won the race
+    # One write transaction: the duplicate check, the limits and the insert cannot interleave with another upload.
+    with db.tx(conn):
         existing = db.row(conn, "SELECT id, status FROM documents WHERE workspace_id=? AND sha256=?", ws["id"], sha)
-        return _dup(existing, filename)
+        if existing:
+            return _dup(existing, filename)
+        if mime == "application/pdf":
+            n = db.row(conn, "SELECT COUNT(*) AS n FROM documents WHERE workspace_id=? AND mime='application/pdf'", ws["id"])["n"]
+            if n >= config.MAX_PDFS_PER_WORKSPACE:
+                return {"filename": filename, "status": "rejected", "code": "workspace_pdf_limit",
+                        "reason": f"This workspace already holds {n} PDFs (limit {config.MAX_PDFS_PER_WORKSPACE})"}
+        waiting = "state IN ('queued','retry_wait','running')"
+        if db.row(conn, f"SELECT COUNT(*) AS n FROM jobs WHERE firm_id=? AND {waiting}", ws["firm_id"])["n"] >= config.MAX_QUEUED_JOBS_PER_FIRM:
+            return {"filename": filename, "status": "rejected", "code": "firm_queue_full",
+                    "reason": "Your firm has too many files waiting; try again when the current batch finishes"}
+        if db.row(conn, f"SELECT COUNT(*) AS n FROM jobs WHERE {waiting}")["n"] >= config.MAX_QUEUED_JOBS_TOTAL:
+            return {"filename": filename, "status": "rejected", "code": "system_busy",
+                    "reason": "The processing queue is full; try again in a few minutes"}
+        path = config.DATA_DIR / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, path)  # atomic: a crash never leaves a half-written blob under the final name
+        conn.execute("""INSERT INTO documents (id, firm_id, workspace_id, filename, mime, size_bytes, sha256, storage_path,
+                        status, stage, uploaded_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     (doc_id, ws["firm_id"], ws["id"], filename, mime, len(data), sha, str(rel), "queued", "extract", user_id, t, t))
+        conn.execute("""INSERT INTO jobs (id, document_id, firm_id, workspace_id, state, stage, attempts, max_attempts,
+                        next_run_at, fault, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     (job_id, doc_id, ws["firm_id"], ws["id"], "queued", "extract", 0, config.MAX_ATTEMPTS, t, fault, t, t))
+        conn.execute("INSERT INTO job_events (job_id, document_id, at, event, detail) VALUES (?,?,?,?,?)",
+                     (job_id, doc_id, t, "queued", f"{filename} ({len(data):,} bytes, sha256 {sha[:12]})" + (f"; simulated fault: {fault}" if fault else "")))
     return {"filename": filename, "status": "accepted", "document_id": doc_id, "job_id": job_id, "sha256": sha, "document_status": "queued"}
 
 

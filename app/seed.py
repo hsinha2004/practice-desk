@@ -70,11 +70,3 @@ def ensure_demo(with_files=True):
                         ingest.accept(conn, ws, owner, p.name, p.read_bytes())
     log.info("demo tenants seeded")
     return True
-
-
-def workspace_id(name):
-    return db.row(db.connect(), "SELECT id FROM workspaces WHERE name=?", name)["id"]
-
-
-def user(email):
-    return db.row(db.connect(), "SELECT id, email, name FROM users WHERE email=?", email)

@@ -6,7 +6,9 @@
 
 Creates (or updates) <your-user>/<space-name>, uploads the code, and sets the demo password as a private Space *secret*.
 The password is generated here and printed once; put it in the private submission form. It is never written to the repo.
+To re-deploy without changing it (reviewers already have it), pass it back in:  PD_DEMO_PASSWORD=<it> python deploy/deploy_hf.py
 """
+import os
 import secrets
 import sys
 from pathlib import Path
@@ -19,7 +21,7 @@ user = api.whoami()["name"]
 space = f"{user}/{sys.argv[1] if len(sys.argv) > 1 else 'practice-desk'}"
 
 api.create_repo(space, repo_type="space", space_sdk="docker", private=False, exist_ok=True)
-password = secrets.token_urlsafe(12)
+password = os.environ.get("PD_DEMO_PASSWORD") or secrets.token_urlsafe(12)
 api.add_space_secret(space, "PD_DEMO_PASSWORD", password)
 for key, value in {"PD_SECURE_COOKIES": "1", "PD_DEMO_FAULTS": "1", "PD_WORKER_THREADS": "2"}.items():
     api.add_space_variable(space, key, value)

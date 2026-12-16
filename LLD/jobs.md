@@ -5,7 +5,7 @@
 | Document `status` | Job `state` | Meaning |
 |---|---|---|
 | `queued` | `queued` | Accepted with a stable `document_id`; waiting for a worker |
-| `processing` (`stage=extract`, `pages_done/pages_total`) | `running` | Extracting; the lease is renewed after every page |
+| `processing` (`stage=extract`, `pages_done/pages_total`) | `running` | Extracting; the lease is renewed by a heartbeat every 30 s and after every page |
 | `processing` (`stage=index`) | `running` | Writing chunks, FTS rows and facts (not visible yet) |
 | `processing` + "retry n/3 scheduled" | `retry_wait` | A transient error happened; waiting out the backoff |
 | `ready` | `succeeded` | Published: searchable, `index_version` bumped |
@@ -16,7 +16,7 @@ stateDiagram-v2
   [*] --> queued: upload accepted (document + job in one tx)
   queued --> running: claim (lease 90s, attempts+1)
   retry_wait --> running: claim when next_run_at <= now
-  running --> running: page done → renew lease, progress
+  running --> running: heartbeat / page done → renew lease, progress
   running --> succeeded: publish tx (lease still ours)
   running --> retry_wait: TransientError / OCRUnavailable / unknown error, attempts < max
   running --> failed: PermanentError (e.g. unreadable_pdf)
@@ -44,6 +44,7 @@ stateDiagram-v2
 | `PermanentError` | `unreadable_pdf`, `encrypted_pdf`, `too_many_pages`, `image_too_large`, `unreadable_page` | Failed immediately (attempts = 1); retrying cannot help |
 | `TransientError`, `OCRUnavailable` | OCR engine load or inference failure, `time_budget`, simulated outage | Retry after `2^attempts` s (2 s, 4 s; capped at 60 s), at most `PD_MAX_ATTEMPTS = 3` attempts |
 | Unknown exception | bugs, I/O | Treated as transient, under the same cap; the stack trace is logged and `internal_error` recorded |
+| Slow page (one OCR page longer than the lease) | Large photo, busy CPU | Not a failure: a heartbeat thread renews the lease every `LEASE/3` while the job runs (stops after 1.5 × the document budget, so a hung job is still recovered). Tested in `test_slow_page_keeps_its_lease` |
 | Lease expired | Worker killed or OOM | `recover_expired` (each worker runs it every 5 s) re-queues the job if attempts remain, otherwise fails it with `worker_lost` |
 
 There is no infinite loop: every path either succeeds, or reaches `failed` after at most 3 claims. Manual **Retry** on a failed document is

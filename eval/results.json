@@ -2,8 +2,8 @@
  "meta": {
   "documents": 14,
   "pages": 47,
-  "batch_processing_seconds": 50.5,
-  "total_eval_seconds": 94.7,
+  "batch_processing_seconds": 55.0,
+  "total_eval_seconds": 100.3,
   "python": "3.13.7",
   "platform": "Windows-11-10.0.26300-SP0",
   "cpu_count": 8,
@@ -170,7 +170,7 @@
    "area": "Reuse \u00b7 repeat query",
    "input": "Cedar: \"What is the claim deadline for a delayed temperature-controlled shipment?\" asked twice (second with different case/spacing)",
    "expected": "Second call is a cache hit with the same key and identical answer; marked as reused",
-   "observed": "first hit=False 40.5 ms; second hit=True 0.2 ms; key ea83f7af9f2b4490; age 0.0s",
+   "observed": "first hit=False 40.4 ms; second hit=True 0.3 ms; key a38f47cfb6e4c92f; age 0.0s",
    "pass": true,
    "note": "Key = sha256(firm, workspace, normalised question, document scope, index version, pipeline version, answer version)."
   },
@@ -179,7 +179,7 @@
    "area": "Reuse \u00b7 scoped to workspace",
    "input": "Same question in Juniper",
    "expected": "Not reused across workspaces",
-   "observed": "hit=False key 55852c15b3b33aa9",
+   "observed": "hit=False key 3722763ee3e0e720",
    "pass": true,
    "note": ""
   },
@@ -188,7 +188,7 @@
    "area": "Reliability \u00b7 duplicate upload",
    "input": "Re-upload the steel invoice bytes under a new filename",
    "expected": "Reported as duplicate of the existing document; no new record; no duplicate search hit",
-   "observed": "status duplicate \u2192 doc_7d354c3a23fa4685b0f7; documents 4\u21924; steel citations 2\u21922",
+   "observed": "status duplicate \u2192 doc_b2b85795da5f4935a6f7; documents 4\u21924; steel citations 2\u21922",
    "pass": true,
    "note": ""
   },
@@ -242,14 +242,14 @@
    "area": "Tenancy \u00b7 cross-firm isolation under load",
    "input": "Harbourview asks 3 questions while Ledgerline's 2-page OCR scan is processing",
    "expected": "Harbourview answers stay fast and contain only Pine Studio documents",
-   "observed": "Ledgerline doc processing during the queries; Harbourview latencies [19.5, 1.7, 2.5] ms; last answer cites [('Invoice CT-205 \u00b7 Cedarline Timber Company', 1)]",
+   "observed": "Ledgerline doc processing during the queries; Harbourview latencies [21.1, 1.5, 2.2] ms; last answer cites [('Invoice CT-205 \u00b7 Cedarline Timber Company', 1)]",
    "pass": true,
    "note": "Queries never wait for OCR: workers run in a separate process, and the per-firm concurrency cap stops one firm's batch from taking every worker."
   },
   {
    "id": "A1",
    "area": "Access \u00b7 unassigned member of same firm",
-   "input": "meera@ledgerline.test opens a Juniper citation link /api/workspaces/ws_d31ffe8b00cf4007ad37/\u2026",
+   "input": "meera@ledgerline.test opens a Juniper citation link /api/workspaces/ws_f085414c5d5c4dde9424/\u2026",
    "expected": "404 on citation image, document and ask",
    "observed": "(page, doc, ask, Meridian list) = (404, 404, 404, 200)",
    "pass": true,

@@ -39,7 +39,7 @@ sequenceDiagram
         OCR-->>W: lines + quads + confidence
       end
       W->>W: layout (rows, tables, reading order) · flags
-      W->>DB: renew lease · pages_done++
+      W->>DB: renew lease (also every 30 s by heartbeat) · pages_done++
     end
     W->>W: fields · parties · line items · totals · reconciliation
     W->>FS: write extractions/{doc}.json (tmp + os.replace)

@@ -46,7 +46,7 @@ The evaluation checks are those traps. The application has no per-fixture logic;
 
 ## Verification
 
-- `pytest`: 40 tests (ingest and dedup, job transitions, retries and idempotency, lease recovery, a late worker cannot publish, fairness,
+- `pytest`: 46 tests (ingest, dedup and queue caps, job transitions, retries and idempotency, lease recovery, a late worker cannot publish, fairness,
   ready-only search, HTTP access control for five roles, sign-up and invite isolation, CSRF, extraction validation, answers, cache).
 - `python -m eval.run_eval`: 30 end-to-end checks; all pass (see `EVALUATION.md`).
 - Manual browser checks of the UI (viewer overlays, citation navigation and highlight, cache badges, access-denied view) and of the Docker image.

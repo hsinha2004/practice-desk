@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS documents (
   storage_path TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('queued','processing','ready','failed')),
   stage TEXT, failed_stage TEXT, error_code TEXT, error_message TEXT,
   pages_total INTEGER, pages_done INTEGER DEFAULT 0, page_count INTEGER,
-  doc_type TEXT, title TEXT, extraction_path TEXT, summary_json TEXT,
+  doc_type TEXT, title TEXT, summary_json TEXT,
   uploaded_by TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, ready_at REAL,
   UNIQUE (workspace_id, sha256));
 CREATE INDEX IF NOT EXISTS ix_documents_ws ON documents(workspace_id, status);
@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   next_run_at REAL NOT NULL, lease_owner TEXT, lease_expires_at REAL, last_error TEXT, fault TEXT,
   created_at REAL NOT NULL, updated_at REAL NOT NULL, started_at REAL, finished_at REAL);
 CREATE INDEX IF NOT EXISTS ix_jobs_claim ON jobs(state, next_run_at);
+CREATE INDEX IF NOT EXISTS ix_jobs_firm_state ON jobs(firm_id, state);  -- per-firm running counts in claim()
 CREATE TABLE IF NOT EXISTS job_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, document_id TEXT NOT NULL,
   at REAL NOT NULL, event TEXT NOT NULL, detail TEXT);
@@ -57,7 +58,7 @@ CREATE INDEX IF NOT EXISTS ix_job_events_doc ON job_events(document_id);
 CREATE TABLE IF NOT EXISTS chunks (
   id INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL, workspace_id TEXT NOT NULL, firm_id TEXT NOT NULL,
   page INTEGER NOT NULL, kind TEXT NOT NULL, section TEXT, heading TEXT, body TEXT NOT NULL, boiler TEXT,
-  context TEXT, sentences_json TEXT, bbox_json TEXT, ord INTEGER NOT NULL);
+  sentences_json TEXT, bbox_json TEXT, ord INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_chunks_doc ON chunks(document_id);
 CREATE INDEX IF NOT EXISTS ix_chunks_ws ON chunks(workspace_id);
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(heading, body, boiler, tokenize='porter unicode61');

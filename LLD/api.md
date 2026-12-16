@@ -13,7 +13,7 @@ Base path `/api`. JSON in, JSON out. An interactive OpenAPI page is served at `/
 | Method + path | Body | Result |
 |---|---|---|
 | `POST /auth/signup` | `{email, password(≥8), name?, firm_name?, invite_token?}` | Without a token: creates a **new** firm, with the caller as owner. With a token: joins only the inviting firm, with the invited role (and workspace), and only if the email matches. Sets the cookie. `409` if the email already exists. |
-| `POST /auth/login` | `{email, password}` | Sets the cookie. `401` on a wrong password, `429` after 10 attempts in 5 min. |
+| `POST /auth/login` | `{email, password}` | Sets the cookie. `401` on a wrong password, `429` after 10 failed attempts in 5 min (successful logins are not counted, so a shared demo account is not locked out). |
 | `POST /auth/logout` | | Deletes the session server-side. |
 | `GET /me` | | `{user, firms:[{id, name, role, workspaces:[{id, name}]}]}`: only the workspaces this user may open. |
 | `POST /invites/{token}/accept` | | A signed-in user accepts an invite addressed to their email. |
@@ -53,7 +53,9 @@ Upload result per file:
 ```
 
 Rejection codes, returned at upload time and never queued: `unsupported_type`, `unsupported_content`, `type_mismatch` (the extension
-contradicts the magic bytes), `empty_file`, `too_large`, `workspace_pdf_limit`, `firm_queue_full`, `bad_fault`.
+contradicts the magic bytes), `empty_file`, `too_large`, `workspace_pdf_limit`, `firm_queue_full`, `system_busy` (all firms together hold 1,000 waiting jobs), `bad_fault`.
+A request body over 20 × 25 MB is refused with HTTP `413` by the middleware before the multipart parser reads it (`411` if it has no length).
+Duplicate check, limits and insert run in one `BEGIN IMMEDIATE` transaction, so two parallel batches cannot pass the 50-PDF limit together.
 Processing failure codes appear on the document with `failed_stage`. Extraction: `unreadable_pdf`, `encrypted_pdf`,
 `empty_pdf`, `too_many_pages`, `unreadable_image`, `image_too_large`, `image_too_small`, `unreadable_page`, `time_budget`,
 `ocr_unavailable`, `internal_error`. Indexing: `simulated_transient` or `internal_error`. A lost lease that hits the attempt cap gives `worker_lost`.
@@ -97,8 +99,11 @@ When evidence is missing, the part's `answer` starts with exactly **`Not found i
 
 ## Operations
 
-`GET /health` (no auth) returns `{ok, pipeline_version, answer_version}`. `GET /ops/metrics` (any signed-in user; aggregates only, no tenant
-content) returns queue depth by state, oldest waiting age, firms with running jobs, processing p50/p95, query p50/p95 and cache hit ratio.
+`GET /health` (no auth) returns `{ok, pipeline_version, answer_version}`. `GET /ops/metrics` (any signed-in user; aggregates only, no document
+content, and only over the caller's own firms, so one firm learns nothing about another's activity) returns queue depth by state, oldest waiting age, firms with running jobs, processing p50/p95, query p50/p95 and cache hit ratio.
+
+Download names (`?download=1`, `export.json`) are sent as RFC 5987 `filename*=UTF-8''…`, so Hindi or other non-Latin file and client
+names work.
 
 ## Extraction output contract (`practice-desk/extraction@1`)
 

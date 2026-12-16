@@ -42,6 +42,7 @@ def _token_hash(token):
 def create_session(conn, user_id):
     token = secrets.token_urlsafe(32)
     t = db.now()
+    conn.execute("DELETE FROM sessions WHERE expires_at < ?", (t,))  # housekeeping: expired sessions do not pile up
     conn.execute("INSERT INTO sessions VALUES (?,?,?,?)", (_token_hash(token), user_id, t, t + config.SESSION_DAYS * 86400))
     return token
 

@@ -7,12 +7,15 @@ and its firm id. Document ids from another workspace therefore resolve to 404 ev
 import io
 import json
 import logging
+import os
+import tempfile
 import time
-from collections import defaultdict, deque
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -35,7 +38,7 @@ async def lifespan(_app):
 app = FastAPI(title="Practice Desk API", version="1.0", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
 WEB = config.ROOT / "web"
 CSRF_HEADER = "x-requested-with"
-_login_attempts = defaultdict(deque)
+_login_attempts = {}  # key -> deque of attempt times; empty keys are dropped
 
 
 @app.middleware("http")
@@ -43,6 +46,14 @@ async def guard(request: Request, call_next):
     if request.url.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE"):
         if request.headers.get(CSRF_HEADER) != "practice-desk":
             return JSONResponse({"detail": "Missing X-Requested-With: practice-desk header (CSRF protection)"}, status_code=403)
+        # Reject oversized bodies before the multipart parser spools them to disk.
+        limit = config.MAX_FILES_PER_BATCH * config.MAX_UPLOAD_BYTES + 64 * 1024
+        size = request.headers.get("content-length")
+        if size is None and request.headers.get("transfer-encoding"):
+            return JSONResponse({"detail": "Content-Length is required"}, status_code=411)
+        if size is not None and (not size.isdigit() or int(size) > limit):
+            return JSONResponse({"detail": f"Request too large: at most {config.MAX_FILES_PER_BATCH} files of "
+                                           f"{config.MAX_UPLOAD_BYTES // 1048576} MB per upload"}, status_code=413)
     resp = await call_next(request)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"
@@ -66,13 +77,20 @@ def _set_cookie(resp, token):
                     max_age=config.SESSION_DAYS * 86400, path="/")
 
 
-def _rate_limit(key):
-    q, t = _login_attempts[key], time.time()
+def _rate_limit(key, record=True):
+    """At most 10 recorded attempts per key in 5 minutes. Login records only failures, so shared demo accounts are not locked out."""
+    t = time.time()
+    q = _login_attempts.get(key) or deque()
     while q and q[0] < t - 300:
         q.popleft()
     if len(q) >= 10:
         raise HTTPException(429, "Too many attempts; wait a few minutes")
-    q.append(t)
+    if record:
+        q.append(t)
+    if q:
+        _login_attempts[key] = q
+    else:
+        _login_attempts.pop(key, None)
 
 
 # ------------------------------------------------------------------ auth & onboarding
@@ -125,10 +143,11 @@ def _accept_invite_tx(c, invite, uid):
 @app.post("/api/auth/login")
 def login(body: dict = Body(...)):
     email = (body.get("email") or "").strip().lower()
-    _rate_limit("login:" + email)
+    _rate_limit("login:" + email, record=False)
     c = conn()
     u = db.row(c, "SELECT * FROM users WHERE email=?", email)
     if not u or not auth.verify_password(body.get("password") or "", u["password_hash"]):
+        _rate_limit("login:" + email)
         raise HTTPException(401, "Wrong email or password")
     with db.tx(c):
         token = auth.create_session(c, u["id"])
@@ -282,14 +301,15 @@ def workspace(ws_id: str, user=Depends(user_dep)):
 
 
 @app.post("/api/workspaces/{ws_id}/documents", status_code=202)
-async def upload(ws_id: str, files: list[UploadFile] = File(...), simulate: str = Form(None), user=Depends(user_dep)):
+def upload(ws_id: str, files: list[UploadFile] = File(...), simulate: str = Form(None), user=Depends(user_dep)):
+    # Plain def: hashing and writing up to 20 x 25 MB runs in the thread pool, not on the event loop.
     c = conn()
     ws = _ws(c, user, ws_id)
     if len(files) > config.MAX_FILES_PER_BATCH:
         raise HTTPException(400, f"At most {config.MAX_FILES_PER_BATCH} files per batch")
     results = []
     for f in files:
-        data = await f.read(config.MAX_UPLOAD_BYTES + 1)
+        data = f.file.read(config.MAX_UPLOAD_BYTES + 1)
         results.append(ingest.accept(c, ws, user["id"], f.filename or "upload", data, simulate or None))
     return {"workspace_id": ws_id, "results": results}
 
@@ -342,17 +362,26 @@ def get_extraction(ws_id: str, doc_id: str, download: int = 0, user=Depends(user
     c = conn()
     ws = _ws(c, user, ws_id)
     d = _doc(c, ws, doc_id)
-    if not d["extraction_path"] or not Path(d["extraction_path"]).exists():
+    ex = _extraction(d)
+    if ex is None:
         raise HTTPException(409, f"No extraction output yet (status: {d['status']})")
-    ex = json.loads(Path(d["extraction_path"]).read_text())
     ex["document_id"], ex["filename"] = d["id"], d["filename"]
     ex["export"] = {"schema": "practice-desk/extraction@1", "document_id": d["id"], "workspace_id": ws["id"], "firm_id": ws["firm_id"],
                     "status": d["status"], "exported_at": db.now(),
                     "coordinates": "bbox = [x0, y0, x1, y1] in page units (PDF points, or pixels for image uploads), origin top-left; page numbers are 1-based"}
     for p in ex["pages"]:
         p.pop("rows", None)  # internal grouping aid; blocks/tables carry the same text with boxes
-    headers = {"Content-Disposition": f'attachment; filename="{Path(d["filename"]).stem}.extraction.json"'} if download else {}
-    return JSONResponse(ex, headers=headers)
+    return JSONResponse(ex, headers=_attachment(f'{Path(d["filename"]).stem}.extraction.json') if download else None)
+
+
+def _attachment(filename):
+    """Content-Disposition for any file name: headers are Latin-1, so non-ASCII names go in RFC 5987 form."""
+    return {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"}
+
+
+def _extraction(d):
+    p = config.extraction_path(d["id"])
+    return json.loads(p.read_text()) if p.exists() else None
 
 
 @app.get("/api/workspaces/{ws_id}/documents/{doc_id}/file")
@@ -372,11 +401,8 @@ def page_image(ws_id: str, doc_id: str, page: int, user=Depends(user_dep)):
     out = config.DATA_DIR / "renders" / d["id"] / f"{page}.png"
     if not out.exists():
         out.parent.mkdir(parents=True, exist_ok=True)
-        rotation = 0
-        if d["extraction_path"] and Path(d["extraction_path"]).exists():
-            pages = json.loads(Path(d["extraction_path"]).read_text())["pages"]
-            if 1 <= page <= len(pages):
-                rotation = pages[page - 1]["rotation_applied"]
+        pages = (_extraction(d) or {}).get("pages", [])
+        rotation = pages[page - 1]["rotation_applied"] if 1 <= page <= len(pages) else 0
         _render(config.DATA_DIR / d["storage_path"], d["mime"], page, rotation, out)
     return FileResponse(out, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
@@ -402,7 +428,14 @@ def _render(src, mime, page, rotation, out):
         im.thumbnail((1500, 1500))
     if rotation:
         im = im.rotate(-rotation, expand=True)
-    im.save(out, "PNG", optimize=True)
+    # Write a private temp file, then rename: a concurrent viewer never reads a half-written PNG.
+    fd, tmp = tempfile.mkstemp(dir=out.parent, suffix=".tmp")
+    with os.fdopen(fd, "wb") as fh:
+        im.save(fh, "PNG", optimize=True)
+    try:
+        os.replace(tmp, out)
+    except OSError:  # another request just published the same page (Windows refuses to replace an open file)
+        os.unlink(tmp)
 
 
 @app.post("/api/workspaces/{ws_id}/documents/{doc_id}/retry")
@@ -475,14 +508,14 @@ def export_workspace(ws_id: str, user=Depends(user_dep)):
     out = []
     for d in docs:
         item = _doc_out(d)
-        if d["status"] == "ready" and d["extraction_path"] and Path(d["extraction_path"]).exists():
-            ex = json.loads(Path(d["extraction_path"]).read_text())
+        ex = _extraction(d) if d["status"] == "ready" else None
+        if ex:
             item.update({"parties": ex.get("parties"), "invoice": ex.get("invoice"), "warnings": ex.get("warnings"),
                          "review_flags": ex.get("review_flags")})
         out.append(item)
     return JSONResponse({"schema": "practice-desk/workspace-export@1", "firm": {"id": ws["firm_id"], "name": ws["firm_name"]},
                          "workspace": {"id": ws["id"], "name": ws["name"]}, "exported_at": db.now(), "documents": out},
-                        headers={"Content-Disposition": f'attachment; filename="{ws["name"]}.export.json"'})
+                        headers=_attachment(f'{ws["name"]}.export.json'))
 
 
 # ------------------------------------------------------------------ operations
@@ -495,20 +528,25 @@ def health():
 
 @app.get("/api/ops/metrics")
 def metrics(user=Depends(user_dep)):
-    """Aggregate backlog and latency signals (no tenant content): what the HLD alerts are built on."""
+    """Backlog and latency signals for the caller's own firms (the HLD alerts use the same queries without the firm filter).
+    Scoped so that a user of one firm learns nothing about another firm's activity."""
     c = conn()
     t = db.now()
-    jobs = {r["state"]: r["n"] for r in db.rows(c, "SELECT state, COUNT(*) AS n FROM jobs GROUP BY state")}
-    oldest = db.row(c, "SELECT MIN(created_at) AS t FROM jobs WHERE state IN ('queued','retry_wait')")["t"]
-    firms_running = db.row(c, "SELECT COUNT(DISTINCT firm_id) AS n FROM jobs WHERE state='running'")["n"]
-    done = db.rows(c, "SELECT finished_at - created_at AS s FROM jobs WHERE state='succeeded' ORDER BY finished_at DESC LIMIT 200")
-    q = sorted(r["ms"] for r in db.rows(c, "SELECT ms FROM query_log ORDER BY id DESC LIMIT 500"))
-    hits = db.row(c, "SELECT AVG(cache_hit) AS h FROM (SELECT cache_hit FROM query_log ORDER BY id DESC LIMIT 500)")["h"]
+    mine = "firm_id IN (SELECT firm_id FROM memberships WHERE user_id = ?)"
+    uid = user["id"]
+    jobs = {r["state"]: r["n"] for r in db.rows(c, f"SELECT state, COUNT(*) AS n FROM jobs WHERE {mine} GROUP BY state", uid)}
+    oldest = db.row(c, f"SELECT MIN(created_at) AS t FROM jobs WHERE state IN ('queued','retry_wait') AND {mine}", uid)["t"]
+    firms_running = db.row(c, f"SELECT COUNT(DISTINCT firm_id) AS n FROM jobs WHERE state='running' AND {mine}", uid)["n"]
+    done = db.rows(c, f"SELECT finished_at - created_at AS s FROM jobs WHERE state='succeeded' AND {mine} ORDER BY finished_at DESC LIMIT 200", uid)
+    logq = f"SELECT ms, cache_hit FROM query_log WHERE workspace_id IN (SELECT id FROM workspaces WHERE {mine}) ORDER BY id DESC LIMIT 500"
+    recent = db.rows(c, logq, uid)
+    q = sorted(r["ms"] for r in recent)
+    hits = sum(r["cache_hit"] for r in recent) / len(recent) if recent else None
 
     def pct(xs, p):
         return round(xs[min(len(xs) - 1, int(p * len(xs)))], 1) if xs else None
     turn = sorted(r["s"] for r in done)
-    return {"queue": {"by_state": jobs, "oldest_waiting_seconds": round(t - oldest, 1) if oldest else 0, "firms_with_running_jobs": firms_running,
+    return {"scope": "your firms", "queue": {"by_state": jobs, "oldest_waiting_seconds": round(t - oldest, 1) if oldest else 0, "firms_with_running_jobs": firms_running,
                       "per_firm_concurrency_cap": config.FIRM_MAX_CONCURRENCY, "worker_threads_per_process": config.WORKER_THREADS},
             "processing_seconds": {"p50": pct(turn, 0.5), "p95": pct(turn, 0.95), "samples": len(turn)},
             "query_ms": {"p50": pct(q, 0.5), "p95": pct(q, 0.95), "samples": len(q)},
