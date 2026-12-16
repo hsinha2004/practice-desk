@@ -81,7 +81,7 @@ state …, or does the agreement …"), each document's own position is reported
 | TTL | `PD_CACHE_TTL_SECONDS = 900` (15 min); older entries are ignored and overwritten |
 | Size | `PD_CACHE_MAX_ENTRIES = 2000` across the deployment, evicted by least recent use (`last_hit_at`) |
 | Invalidation | **Index update:** the publish transaction bumps `index_version` and deletes the workspace's entries. **Filter change:** `document_id` is in the key. **Model or pipeline change:** both version strings are in the key, so a deploy that changes extraction or answering never serves old answers. |
-| Reuse vs fresh | The response's `cache` block has `hit`, a short `key`, `index_version`, `age_seconds` and `hits`. The UI shows "♻ reused · key … · 12s old · hit #3" or "fresh computation". |
+| Reuse vs fresh | The response's `cache` block has `hit`, a short `key`, `index_version`, `age_seconds` and `hits`. The UI shows "Reused answer: key …, index v7, 12s old, hit 3" or "Fresh computation: key …". |
 | Never cached | The `scope` note (how many documents are ready, processing or failed) is computed on every request, so a cached answer still reports current processing status honestly. |
 
 Evaluation checks C1 and C2 cover reuse and workspace scoping; B2 covers invalidation on index update. Tests in `tests/test_answers.py` also cover

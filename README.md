@@ -7,7 +7,7 @@ document, page and highlighted region it came from, and says "Not found in the i
 
 - **Live demo:** https://practice-desk-he0j.onrender.com (Render free plan: the first visit after 15 idle minutes takes about a minute
   to wake; see [Deploy](#deploy) for what that host can and cannot do). The demo credentials are in the private submission form.
-- **Release:** tag [`v1.2.1`](https://github.com/hsinha2004/practice-desk/releases/tag/v1.2.1); the live demo is deployed from that commit
+- **Release:** tag [`v1.3.0`](https://github.com/hsinha2004/practice-desk/releases/tag/v1.3.0); the live demo is deployed from that commit
 - **Design:** [`HLD/`](HLD/README.md) covers architecture, tenancy, capacity, signals, degradation and cost. [`LLD/`](LLD/README.md) covers API, data model, access checks, job states, citations and sequence.
 - **Evaluation:** [`EVALUATION.md`](EVALUATION.md) has 30 repeatable checks (30 pass), with input, expected, observed and a note for each, plus the limitations found.
 - **Implementation note:** [`IMPLEMENTATION_NOTES.md`](IMPLEMENTATION_NOTES.md)
@@ -20,7 +20,7 @@ document, page and highlighted region it came from, and says "Not found in the i
 | Extraction | Each page goes to the text layer (PyMuPDF) or local OCR (RapidOCR PP-OCR, CPU), including mixed pages. Rotation is detected and skew corrected. Tables are found from their headers, so header, row and total relationships survive (even where `pdftotext -layout` scrambles them). Invoice fields (vendor, number, date, currency, line items with quantity, unit price and amount, totals) are extracted with **page + bbox + text** on every field. Missing values are `null` and never zero. Printed totals are **reconciled, not corrected**: the CT-205 +75.00 and QP +10.00 mismatches are reported. Handwriting, low-confidence and illegible regions are flagged; text below 0.60 confidence is withheld rather than guessed. |
 | Background processing | Uploads return `202` with a stable id at once. Status goes Queued → Processing (stage and page progress) → Ready or Failed (in extraction or indexing). Dedup is by `sha256` per workspace. Jobs use leases with recovery, bounded retries with backoff, checkpointed stages, and an atomic publish so a partial index is never searchable. Claiming is fair across firms. Fault injection lets you watch recovery live. |
 | Questions | Answers use only Ready documents in the selected workspace, or a single document. Seller, bill-to, manufacturer and GST registrant are kept separate, and a GSTIN is never borrowed from another party. Buried clauses are found by clause-level retrieval with boilerplate suppression. Overrides, conflicts and amendments are surfaced. Each answer carries ranked evidence with its section and surrounding context. A scope note says what was and wasn't searched. |
-| Reuse | Answers are cached per firm, workspace, question, scope, index version and model version. The cache has a TTL and a size bound, is invalidated when the index changes, and every response is labelled as "♻ reused" or "fresh computation". |
+| Reuse | Answers are cached per firm, workspace, question, scope, index version and model version. The cache has a TTL and a size bound, is invalidated when the index changes, and every response is labelled "Reused answer" or "Fresh computation". |
 
 ## Demo walkthrough (maps to the brief's required demonstrations)
 
@@ -44,7 +44,7 @@ Sign in with the demo accounts from the submission form. The seeded tenants:
    note says "1 document still processing… not included yet". When it turns Ready, ask again: the new document is cited and the cache badge shows a
    fresh computation. Upload the same file again and it shows **duplicate**, with no new record. Import `corrupted_invoice_expected_failure.pdf`:
    it shows **Failed in extraction [unreadable_pdf]** and everything else keeps working. Choose a *Simulate* fault to watch retries.
-4. **Evaluation.** See `EVALUATION.md`. Ask the same question twice to see the **♻ reused** badge with key, age and hit count.
+4. **Evaluation.** See `EVALUATION.md`. Ask the same question twice to see the **Reused answer** badge with key, age and hit count.
 5. **Two firms.** Ask "Who supplied our steel?" in Juniper (**Northforge Steelworks**) and in Meridian (**Rivetlane Metals Distribution**, with
    manufacturer Arcbeam named separately). Copy a citation link from Juniper and open it as `meera@…` (same firm, unassigned) or `sam@…`
    (other firm): both get *Access denied* (404). While Ledgerline's uploads process, sign in as `sam@…` in a second browser and ask

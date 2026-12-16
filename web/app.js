@@ -55,8 +55,9 @@ function citeLink(c) {
   if (c.bbox) q.set("hl", c.bbox.map(v => Math.round(v * 10) / 10).join(","));
   if (c.label || c.text) q.set("label", (c.label || c.text || "").slice(0, 120));
   const title = (c.title || c.filename || "document").replace(/^(Invoice|Credit note) /, "").split(" · ")[0];
-  const snippet = c.text ? ` · “${c.text.length > 42 ? c.text.slice(0, 40) + "…" : c.text}”` : "";
-  return h("a", { class: "cite", href: `#/w/${S.ws}/doc/${c.document_id}?${q}`, title: `${c.title || ""}\n${c.text || ""}` }, "↗ ", `${title.slice(0, 40)} · p.${c.page}${snippet}`);
+  const snippet = c.text && (c.text.length > 42 ? c.text.slice(0, 40) + "…" : c.text);
+  return h("a", { class: "cite", href: `#/w/${S.ws}/doc/${c.document_id}?${q}`, title: `${c.title || ""}\n${c.text || ""}` },
+    h("span", { class: "cite-p" }, `p. ${c.page}`), title.slice(0, 40), snippet && h("q", null, snippet));
 }
 let viewToken = 0;
 function newView() { viewToken += 1; return viewToken; }
@@ -91,7 +92,7 @@ async function route() {
     const first = allWorkspaces()[0];
     if (first) location.hash = `#/w/${first.id}/documents`;
     else shell("none", h("div", { class: "card" }, h("h2", null, "Welcome"), h("p", null, "Your practice has no client workspaces yet."),
-      ownerFirm() ? h("a", { href: `#/firm/${ownerFirm().id}/team` }, "Create your first client workspace →") : "Ask your firm admin to assign you to a client."));
+      ownerFirm() ? h("a", { href: `#/firm/${ownerFirm().id}/team` }, "Create your first client workspace") : "Ask your firm admin to assign you to a client."));
   } catch (e) {
     shellOrBare(h("div", { class: "alert bad" }, `Something went wrong: ${e.message}`));
   }
@@ -130,12 +131,10 @@ function shell(active, ...content) {
       h("a", { href: `#/w/${cur.id}/ask`, class: active === "ask" ? "on" : "" }, "Ask & evidence"));
   }
   const managed = (S.me.firms || []).filter(f => f.role === "owner" || f.role === "admin");
-  if (managed.length) {
-    nav.append(h("div", { class: "sec" }, "Firm"));
-    for (const f of managed) nav.append(h("a", { href: `#/firm/${f.id}/team`, class: active === "team:" + f.id ? "on" : "" }, `Team · ${f.name}`));
-  }
+  for (const f of managed) nav.append(h("div", { class: "sec" }, f.name),
+    h("a", { href: `#/firm/${f.id}/team`, class: active === "team:" + f.id ? "on" : "" }, "Team and clients"));
   nav.append(h("div", { class: "sec" }, "System"), h("a", { href: "#/ops", class: active === "ops" ? "on" : "" }, "Operations"),
-    h("a", { href: "/api/docs", target: "_blank", rel: "noopener" }, "API docs ↗"));
+    h("a", { href: "/api/docs", target: "_blank", rel: "noopener" }, "API reference"));
   $app.replaceChildren(top, h("div", { class: "shell" }, nav, h("main", { class: "main" }, ...content)));
 }
 async function logout() { await api("/api/auth/logout", { method: "POST" }); S.me = null; S.ws = null; S.wsInfo = null; location.hash = "#/login"; }
@@ -147,7 +146,7 @@ function viewDenied(id) {
   S.wsInfo = null;
   shell("none", h("div", { class: "card" }, h("h2", null, "Access denied"),
     h("p", null, "This client workspace does not exist, belongs to another firm, or you are not assigned to it. The server answered 404 for every request scoped to it (documents, chat, search, exports, citation links)."),
-    h("p", { class: "mono faint" }, `workspace ${id}`), h("a", { href: "#/" }, "← Back to your clients")));
+    h("p", { class: "mono faint" }, `workspace ${id}`), h("a", { href: "#/" }, "Back to your clients")));
 }
 
 // ---------------------------------------------------------------- auth views
@@ -163,15 +162,31 @@ function viewLogin(msg) {
   } }, h("label", null, "Email"), email, h("label", null, "Password"), pw, err, h("div", { class: "spacer" }),
     h("button", { class: "primary", type: "submit" }, "Sign in"));
   const framed = window.top !== window.self;  // inside another page, third-party cookies are blocked
-  $app.replaceChildren(h("div", { class: "auth" },
-    h("div", { class: "card" }, h("h1", null, "Practice Desk"), h("p", { class: "muted" }, "Document intelligence for accounting practices."),
+  // Real figures from the bundled Northforge invoice (fixtures/01_Juniper_Transit/01_steel_tax_invoice.pdf).
+  const row = (a, b, cls) => h("tr", { class: cls }, h("td", null, a), h("td", { class: "num" }, b));
+  const specimen = h("figure", { class: "specimen", "aria-hidden": "true" },
+    h("div", { class: "sp-head" }, h("strong", null, "Northforge Steelworks"), h("span", null, "Tax invoice NST-441, page 2 of 2")),
+    h("table", null, row("Mild-steel flats 40 x 5 mm / lot 07", "4,230.00"), row("Slotted steel angle 50 mm / lot 08", "748.00"),
+      row("Steel base plate predrilled / lot 09", "7,875.00"), row("…", "", "gap"), row("Cold-rolled steel shim / lot 36", "2,952.00"),
+      row("IGST on taxable rows", "17,146.80"),
+      h("tr", { class: "due" }, h("td", null, "Amount due as printed"), h("td", { class: "num" }, h("span", { class: "vouched" }, "112,406.80")))),
+    h("figcaption", { class: "margin-note" }, "Reconciled: 30 rows (95,260.00) plus IGST (17,146.80) equal the printed amount due. Cited to page 2."));
+  $app.replaceChildren(h("div", { class: "login" },
+    h("section", { class: "login-intro" },
+      h("div", { class: "brand" }, h("span", { class: "logo" }, "P"), "Practice Desk"),
+      h("h1", null, "Every figure,", h("br"), "traced to its page."),
+      h("p", { class: "lede" }, "Upload a client's invoices, statements and agreements. Ask about them in plain words, and every answer comes back with the page and the line it was read from."),
+      specimen),
+    h("section", { class: "login-form" },
+      h("h2", null, "Sign in"),
       framed && h("div", { class: "alert warn" }, "Sign-in needs the app in its own tab: ",
-        h("a", { href: location.href, target: "_blank", rel: "noopener" }, "open Practice Desk ↗")),
+        h("a", { href: location.href, target: "_blank", rel: "noopener" }, "open Practice Desk")),
       msg && h("div", { class: "alert info" }, msg), form,
-      h("p", { class: "muted" }, "New practice? ", h("a", { href: "#/signup" }, "Create one (self-serve)"))),
-    h("div", { class: "card tight demo-users" }, h("div", { class: "muted" }, "Demo accounts (the password is in the submission notes; it is never in the repository):"),
-      DEMO_USERS.map(([e, d]) => h("button", { type: "button", title: d, onclick: () => { email.value = e; pw.focus(); } }, e)),
-      h("div", { class: "faint", style: "font-size:12px;margin-top:6px" }, "Use two browsers (or a private window) to hold two sessions at once."))));
+      h("p", { class: "muted" }, "New practice? ", h("a", { href: "#/signup" }, "Create one")),
+      h("div", { class: "accts" }, h("h3", null, "Demo accounts"),
+        h("p", null, "Choose one to fill in its email. The password is in the submission notes, never in the repository. Use a private window to sign in as a second person."),
+        DEMO_USERS.map(([e, d]) => h("button", { type: "button", class: "acct", onclick: () => { email.value = e; pw.focus(); } },
+          h("span", { class: "e" }, e), h("span", { class: "d" }, d)))))));
 }
 function viewSignup(inviteToken) {
   const f = { name: h("input", { required: true }), email: h("input", { type: "email", required: true }),
@@ -190,7 +205,7 @@ function viewSignup(inviteToken) {
     } }, h("label", null, "Your name"), f.name, h("label", null, "Email"), f.email, h("label", null, "Password (8+ characters)"), f.pw,
       !inviteToken && [h("label", null, "Practice name"), f.firm], err, h("div", { class: "spacer" }),
       h("button", { class: "primary", type: "submit" }, inviteToken ? "Create account and join" : "Create practice")),
-    h("p", { class: "muted" }, h("a", { href: "#/login" }, "← Sign in instead")))));
+    h("p", { class: "muted" }, h("a", { href: "#/login" }, "Sign in instead")))));
 }
 async function viewInvite(token) {
   try { S.me = await api("/api/me"); } catch (_) { S.me = null; }
@@ -219,11 +234,11 @@ async function viewDocuments(t) {
     list.replaceChildren(
       h("div", { class: "row" }, h("h2", { class: "grow" }, `${docs.length} document(s)`),
         ["ready", "processing", "queued", "failed"].filter(s => counts[s]).map(s => statusBadge(s, `${counts[s]} ${s}`)),
-        h("span", { class: "faint mono", title: "Bumped each time a document becomes searchable; part of the answer-cache key." }, `index v${data.workspace.index_version}`),
+        h("span", { class: "faint", title: "Bumped each time a document becomes searchable; part of the answer-cache key." }, `index v${data.workspace.index_version}`),
         h("a", { href: `/api/workspaces/${S.ws}/export.json` }, "Export workspace JSON")),
       docs.length ? h("table", { class: "t" }, h("thead", null, h("tr", null, ["Document", "Type", "Pages", "Status", "Attempts", "Updated", ""].map(x => h("th", null, x)))),
         h("tbody", null, docs.map(d => h("tr", { class: "click", onclick: e => { if (e.target.tagName !== "BUTTON" && e.target.tagName !== "A") location.hash = `#/w/${S.ws}/doc/${d.id}`; } },
-          h("td", null, h("div", null, h("strong", null, d.title || d.filename)), h("div", { class: "faint mono" }, d.filename)),
+          h("td", null, h("div", null, h("strong", null, d.title || d.filename)), d.title && h("div", { class: "fname" }, d.filename)),
           h("td", null, d.summary?.doc_type_label || d.doc_type || "—"),
           h("td", null, d.page_count ?? (d.pages_total ? `${d.pages_done}/${d.pages_total}` : "—")),
           h("td", null, statusBadge(d.status, d.status_label),
@@ -257,7 +272,7 @@ function uploadCard(onDone) {
   function show(rs) {
     results.replaceChildren(...rs.map(r => h("li", null,
       h("span", { class: `badge ${r.status === "accepted" ? "b-ok" : r.status === "duplicate" ? "b-info" : "b-bad"}` }, r.status), " ",
-      h("strong", null, r.filename), r.reason ? ` — ${r.reason}` : "",
+      h("strong", null, r.filename), r.reason ? `: ${r.reason}` : "",
       r.document_id && [" ", h("a", { href: `#/w/${S.ws}/doc/${r.document_id}` }, "open")])));
   }
   async function send(files) {
@@ -274,7 +289,7 @@ function uploadCard(onDone) {
     ondragover: e => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"),
     ondrop: e => { e.preventDefault(); drop.classList.remove("over"); send([...e.dataTransfer.files]); } },
     h("strong", null, "Drop PDFs, PNGs or JPEGs here, or click to choose"),
-    h("div", { style: "font-size:12px" }, "Up to 20 files per batch · 25 MB and 60 pages per file · 50 PDFs per client workspace"));
+    h("div", { style: "font-size:12px" }, "Up to 20 files at a time, each up to 25 MB and 60 pages. A client workspace holds up to 50 PDFs."));
   const ocrOff = S.me.ocr_enabled === false && h("div", { class: "alert warn", style: "font-size:12px" },
     "OCR is off on this free demo host (512 MB of memory; one scanned page needs 400–950 MB). Text PDFs work fully. "
     + "Scans and photos work for the bundled samples, which were OCR'd by the same pipeline at build; a new scan fails with ocr_disabled.");
@@ -295,17 +310,17 @@ function uploadCard(onDone) {
 async function viewDocument(docId, q, t) {
   let doc;
   try { doc = await api(`/api/workspaces/${S.ws}/documents/${docId}`); }
-  catch (e) { if (e.status === 404) return shell("documents", h("div", { class: "card" }, h("h2", null, "Document not found"), h("p", null, "It does not exist in this client workspace, or you do not have access to it."), h("a", { href: `#/w/${S.ws}/documents` }, "← Documents"))); throw e; }
+  catch (e) { if (e.status === 404) return shell("documents", h("div", { class: "card" }, h("h2", null, "Document not found"), h("p", null, "It does not exist in this client workspace, or you do not have access to it."), h("a", { href: `#/w/${S.ws}/documents` }, "Back to documents"))); throw e; }
   if (!alive(t)) return;
   const head = h("div", { class: "card" },
-    h("div", { class: "row" }, h("a", { href: `#/w/${S.ws}/documents` }, "← Documents"), h("span", { class: "grow" }),
-      h("a", { href: `/api/workspaces/${S.ws}/documents/${docId}/file`, target: "_blank", rel: "noopener" }, "Open original ↗"),
+    h("div", { class: "row" }, h("a", { href: `#/w/${S.ws}/documents` }, "Back to documents"), h("span", { class: "grow" }),
+      h("a", { href: `/api/workspaces/${S.ws}/documents/${docId}/file`, target: "_blank", rel: "noopener" }, "Open original"),
       doc.page_count && h("a", { href: `/api/workspaces/${S.ws}/documents/${docId}/extraction?download=1` }, "Export JSON"),
       doc.status === "failed" && h("button", { class: "primary small", onclick: async () => { await api(`/api/workspaces/${S.ws}/documents/${docId}/retry`, { method: "POST" }); route(); } }, "Retry")),
     h("h1", { style: "margin-top:8px" }, doc.title || doc.filename),
-    h("div", { class: "row" }, statusBadge(doc.status, doc.status_label), h("span", { class: "mono faint" }, doc.filename),
+    h("div", { class: "row" }, statusBadge(doc.status, doc.status_label), h("span", { class: "fname" }, doc.filename),
       h("span", { class: "mono faint", title: "SHA-256 of the bytes: the de-duplication key within this workspace" }, `sha256 ${doc.sha256.slice(0, 16)}…`),
-      doc.summary && h("span", { class: "faint" }, `routes: ${doc.summary.routes.join(", ")} · ${doc.chunks} search chunks`)),
+      doc.summary && h("span", { class: "faint" }, `Read by ${doc.summary.routes.join(", ")}, ${doc.chunks} search chunks`)),
     doc.status === "failed" && h("div", { class: "alert bad" }, h("strong", null, `Failed in ${doc.failed_stage}`), ` [${doc.error_code}] ${doc.error_message || ""}`,
       h("div", null, "Other documents and queries are unaffected. Retry resumes at the failed stage.")),
     (doc.status === "queued" || doc.status === "processing") && h("div", { class: "alert info" }, `${doc.status_label}. This page refreshes automatically; earlier documents stay searchable meanwhile.`),
@@ -350,9 +365,9 @@ function pageViewer(ex, docId, startPage, hl) {
         h("button", { class: "small", disabled: st.page <= 1, onclick: () => { st.page--; render(); } }, "‹ Prev"),
         h("strong", null, `Page ${st.page} of ${ex.pages.length}`),
         h("button", { class: "small", disabled: st.page >= ex.pages.length, onclick: () => { st.page++; render(); } }, "Next ›"),
-        h("span", { class: "faint", style: "font-size:12px" }, `${p.route}${p.rotation_applied ? ` · rotated ${p.rotation_applied}°` : ""}${p.ocr_mean_confidence != null ? ` · OCR conf ${p.ocr_mean_confidence}` : ""}`)),
+        h("span", { class: "faint", style: "font-size:12px" }, [p.route, p.rotation_applied && `rotated ${p.rotation_applied}°`, p.ocr_mean_confidence != null && `OCR confidence ${p.ocr_mean_confidence}`].filter(Boolean).join(", "))),
       h("div", { class: "toggles" }, ["tables", "fields", "flags", "lines"].map(toggle),
-        st.hl && h("span", { class: "badge b-warn" }, `highlight: ${st.hl.label.slice(0, 60)} (p.${st.hl.page})`)),
+        st.hl && h("span", { class: "badge b-stamp" }, `Circled on p. ${st.hl.page}: ${st.hl.label.slice(0, 60)}`)),
       h("div", { class: "page" }, h("img", { src: `/api/workspaces/${S.ws}/documents/${docId}/pages/${st.page}.png`, alt: `Page ${st.page} of ${ex.filename || "document"}` }), ovs));
     if (hlEl) setTimeout(() => hlEl.scrollIntoView({ block: "center", behavior: "smooth" }), 250);
   }
@@ -374,7 +389,7 @@ function detailPanel(ex, viewer) {
   let cur = "overview";
   const body = h("div");
   const bar = h("div", { class: "tabs" });
-  const focusBtn = (ev, label) => ev && ev.bbox ? h("a", { class: "cite", href: "#", onclick: e => { e.preventDefault(); viewer.focus(ev.page, ev.bbox, label); } }, `p.${ev.page}`) : null;
+  const focusBtn = (ev, label) => ev && ev.bbox ? h("a", { class: "cite", href: "#", onclick: e => { e.preventDefault(); viewer.focus(ev.page, ev.bbox, label); } }, h("span", { class: "cite-p" }, `p. ${ev.page}`)) : null;
   function draw() {
     bar.replaceChildren(...tabs.map(([k, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => { cur = k; draw(); } }, l)));
     body.replaceChildren(...(({ overview, items, text, flags, json })[cur])().flat(Infinity).filter(x => x != null && x !== false));
@@ -382,12 +397,12 @@ function detailPanel(ex, viewer) {
   function overview() {
     const inv = ex.invoice;
     const out = [h("div", { class: "kv" }, h("span", { class: "k" }, "Document type"), h("span", null, ex.doc_type_label),
-      h("span", { class: "k" }, "Pages"), h("span", null, ex.pages.map(p => `p${p.page}: ${p.route}${p.rotation_applied ? ` (rotated ${p.rotation_applied}°)` : ""}`).join(" · ")),
+      h("span", { class: "k" }, "Pages"), h("span", null, ex.pages.map(p => `p. ${p.page} ${p.route}${p.rotation_applied ? ` (rotated ${p.rotation_applied}°)` : ""}`).join("; ")),
       h("span", { class: "k" }, "Extraction time"), h("span", null, `${ex.timing_seconds}s (pipeline ${ex.pipeline_version})`))];
     if (ex.warnings.length) out.push(h("h3", null, "Warnings"), ex.warnings.map(w => h("div", { class: `alert ${w.severity === "high" ? "bad" : w.severity === "info" ? "info" : "warn"}` }, w.message)));
     if (inv) {
       const f = (k, label, money) => { const v = inv[k]; return [h("span", { class: "k" }, label), h("span", null,
-        v && v.status === "found" ? [money ? `${fmtMoney(v.value)} ` : `${v.value} `, v.label ? h("span", { class: "faint" }, `(${v.label}) `) : null,
+        v && v.status === "found" ? [money ? h("span", k === "total" ? { class: "grand" } : null, fmtMoney(v.value)) : v.value, " ", v.label ? h("span", { class: "faint" }, `(${v.label}) `) : null,
           v.assumption ? h("span", { class: "faint" }, `[${v.assumption}] `) : null, focusBtn(v.evidence, `${label}: ${v.value}`)] : missing())]; };
       out.push(h("h3", null, "Invoice fields"), h("div", { class: "kv" }, f("vendor", "Vendor (seller)"), f("invoice_number", "Invoice number"), f("date", "Date"),
         f("currency", "Currency"), f("bill_to", "Bill to"), f("subtotal", "Subtotal", true), f("total", "Total (as printed)", true),
@@ -454,7 +469,7 @@ function detailPanel(ex, viewer) {
   function json() {
     const s = JSON.stringify(ex, null, 1);
     return [h("p", null, h("a", { href: `/api/workspaces/${S.ws}/documents/${ex.document_id}/extraction?download=1` }, "Download full JSON"),
-      h("span", { class: "faint" }, ` · ${(s.length / 1024).toFixed(0)} KB · schema documented in LLD/api.md`)), h("pre", { class: "tx" }, s.slice(0, 40000) + (s.length > 40000 ? "\n… (truncated; download for the full export)" : ""))];
+      h("span", { class: "faint" }, ` (${(s.length / 1024).toFixed(0)} KB). The schema is documented in LLD/api.md.`)), h("pre", { class: "tx" }, s.slice(0, 40000) + (s.length > 40000 ? "\n… (truncated; download for the full export)" : ""))];
   }
   draw();
   return h("div", { class: "card" }, bar, body);
@@ -483,7 +498,7 @@ async function viewAsk(t) {
   shell("ask", banner("Ask & evidence", "Answers use only Ready documents of this client, with page citations."),
     h("div", { class: "card ask-box" }, h("div", { class: "row" }, h("strong", { class: "grow" }, `Asking about ${S.wsInfo.name}`), h("label", { style: "margin:0" }, "Scope"), scope),
       h("div", { class: "chips" }, EXAMPLES.map(x => h("button", { class: "chip", onclick: () => { ta.value = x; ta.focus(); } }, x.length > 70 ? x.slice(0, 68) + "…" : x))),
-      ta, h("div", { class: "row", style: "margin-top:8px" }, btn, status, h("span", { class: "faint", style: "font-size:12px" }, "Ctrl+Enter to send · history below is this client only"))),
+      ta, h("div", { class: "row", style: "margin-top:8px" }, btn, status, h("span", { class: "faint", style: "font-size:12px" }, "Ctrl+Enter sends. The history below belongs to this client only."))),
     conv);
   const [docs, hist] = await Promise.all([api(`/api/workspaces/${S.ws}/documents`), api(`/api/workspaces/${S.ws}/chat`)]);
   if (!alive(t)) return;
@@ -495,8 +510,8 @@ async function viewAsk(t) {
 function renderQA(q, r, at) {
   const sb = { answered: ["b-ok", "Answered"], partial: ["b-info", "Partially answered"], not_found: ["b-warn", "Not found in the indexed documents"] }[r.status] || ["b-neutral", r.status];
   const c = r.cache || {};
-  const cacheBadge = c.hit ? h("span", { class: "badge b-info", title: "Same question, same client, same index version and model: the stored answer was reused" }, `♻ reused · key ${c.key} · index v${c.index_version} · ${c.age_seconds}s old · hit #${c.hits}`)
-                           : h("span", { class: "badge b-neutral", title: "Computed now; stored for reuse until the index version changes or the TTL expires" }, `fresh computation · key ${c.key} · index v${c.index_version}`);
+  const cacheBadge = c.hit ? h("span", { class: "badge b-info", title: "Same question, same client, same index version and model: the stored answer was reused" }, `Reused answer: key ${c.key}, index v${c.index_version}, ${c.age_seconds}s old, hit ${c.hits}`)
+                           : h("span", { class: "badge b-neutral", title: "Computed now; stored for reuse until the index version changes or the TTL expires" }, `Fresh computation: key ${c.key}, index v${c.index_version}`);
   const parts = (r.parts || []).map(p => h("div", { class: `part ${p.status}` },
     (r.parts.length > 1) && h("div", { class: "sub" }, p.question),
     h("div", { class: "ans" }, p.answer),
@@ -509,7 +524,7 @@ function renderQA(q, r, at) {
   const ev = (r.evidence || []);
   const evidence = ev.length ? h("details", null, h("summary", null, `Ranked evidence (${ev.length} passages) with surrounding context`),
     ev.map(e => h("div", { class: "evi" },
-      h("div", { class: "meta" }, `#${e.rank} · ${e.title} · p.${e.page}${e.heading ? " · " + e.heading : ""} · score ${e.score} · matched: ${e.matched_terms.join(", ")}`),
+      h("div", { class: "meta" }, `${e.rank}. ${e.title}, p. ${e.page}${e.heading ? `, ${e.heading}` : ""}. Score ${e.score}; matched ${e.matched_terms.join(", ")}`),
       markSentence(e.passage, e.answer_sentence),
       e.context && (e.context.section || e.context.before || e.context.after) && h("div", { class: "ctx" },
         e.context.section && h("div", null, h("strong", null, "Section: "), e.context.section),
@@ -518,7 +533,7 @@ function renderQA(q, r, at) {
       citeLink({ ...e, bbox: e.bbox, label: e.answer_sentence || e.heading })))) : null;
   return h("div", { class: "qa" }, h("div", { class: "q" }, q),
     h("div", { class: "a" },
-      h("div", { class: "row" }, h("span", { class: `badge ${sb[0]}` }, sb[1]), cacheBadge, h("span", { class: "faint", style: "font-size:12px" }, `${r.latency_ms} ms${at ? " · " + ago(at) : ""}`)),
+      h("div", { class: "row" }, h("span", { class: `badge ${sb[0]}` }, sb[1]), cacheBadge, h("span", { class: "faint", style: "font-size:12px" }, `${r.latency_ms} ms${at ? `, ${ago(at)}` : ""}`)),
       r.scope && h("div", { class: "faint", style: "font-size:12px;margin:4px 0" }, r.scope.note),
       parts, evidence,
       h("div", { class: "faint", style: "font-size:11px;margin-top:6px" }, r.method || "")));
@@ -543,10 +558,10 @@ async function viewTeam(firmId) {
     firm.role === "owner" && h("option", { value: "admin" }, "Admin"));
   const invWs = h("select", null, h("option", { value: "" }, "(no workspace)"), data.workspaces.map(w => h("option", { value: w.id }, w.name)));
   const out = h("div");
-  shell("team:" + firmId, banner(`Team · ${firm.name}`, "Owners and admins see every client; accountants and client users see only assigned clients."),
+  shell("team:" + firmId, banner(`Team and clients`, "Owners and admins see every client; accountants and client users see only assigned clients."),
     h("div", { class: "card" }, h("h2", null, "Members and client assignments"),
       h("div", { style: "overflow:auto" }, h("table", { class: "t" }, h("thead", null, h("tr", null, h("th", null, "Member"), h("th", null, "Role"), data.workspaces.map(w => h("th", null, w.name)))),
-        h("tbody", null, data.members.map(m => h("tr", null, h("td", null, m.name, h("div", { class: "faint mono" }, m.email)), h("td", null, m.role),
+        h("tbody", null, data.members.map(m => h("tr", null, h("td", null, m.name, h("div", { class: "fname" }, m.email)), h("td", null, m.role),
           data.workspaces.map(w => h("td", null, (m.role === "owner" || m.role === "admin") ? h("span", { class: "faint" }, "all") :
             h("input", { type: "checkbox", "aria-label": `${m.email} on ${w.name}`, checked: m.workspace_ids.includes(w.id), onchange: async e => {
               try { await api(`/api/firms/${firmId}/workspaces/${w.id}/assignments/${m.id}`, { method: "PUT", json: { assigned: e.target.checked } }); S.me = await api("/api/me"); }
@@ -569,7 +584,7 @@ async function viewTeam(firmId) {
         } }, "Create invite link"))),
     out,
     data.pending_invites.length ? h("div", { class: "card" }, h("h2", null, "Pending invites"),
-      data.pending_invites.map(i => h("div", null, `${i.email} · ${i.role} · expires ${new Date(i.expires_at * 1000).toLocaleDateString()}`))) : null);
+      data.pending_invites.map(i => h("div", null, `${i.email}, ${i.role}, expires ${new Date(i.expires_at * 1000).toLocaleDateString()}`))) : null);
 }
 function alertBox(el, msg) { el.replaceChildren(h("div", { class: "alert bad" }, msg)); }
 
@@ -583,14 +598,14 @@ async function viewOps(t) {
     const m = await api("/api/ops/metrics");
     const metric = (v, l) => h("div", { class: "metric" }, h("div", { class: "v" }, v ?? "—"), h("div", { class: "l" }, l));
     box.replaceChildren(h("h2", null, "Processing queue"),
-      metric((m.queue.by_state.queued || 0) + (m.queue.by_state.retry_wait || 0), "waiting jobs (queued + retry)"),
-      metric(m.queue.by_state.running || 0, "running jobs"), metric(`${m.queue.oldest_waiting_seconds}s`, "oldest waiting job age"),
-      metric(m.queue.firms_with_running_jobs, "firms with running jobs"), metric(m.queue.per_firm_concurrency_cap, "per-firm concurrency cap"),
-      metric(m.queue.by_state.failed || 0, "failed jobs"), metric(m.queue.by_state.succeeded || 0, "succeeded jobs"),
-      h("h2", null, "Latency"), metric(m.processing_seconds.p50 != null ? `${m.processing_seconds.p50.toFixed(1)}s` : null, "upload → ready p50"),
-      metric(m.processing_seconds.p95 != null ? `${m.processing_seconds.p95.toFixed(1)}s` : null, "upload → ready p95"),
-      metric(m.query_ms.p50 != null ? `${m.query_ms.p50} ms` : null, "query p50"), metric(m.query_ms.p95 != null ? `${m.query_ms.p95} ms` : null, "query p95"),
-      metric(m.cache_hit_ratio != null ? `${Math.round(m.cache_hit_ratio * 100)}%` : null, "answer cache hit ratio"));
+      metric((m.queue.by_state.queued || 0) + (m.queue.by_state.retry_wait || 0), "Jobs waiting (queued or retrying)"),
+      metric(m.queue.by_state.running || 0, "Jobs running"), metric(`${m.queue.oldest_waiting_seconds}s`, "Oldest waiting job"),
+      metric(m.queue.firms_with_running_jobs, "Firms with running jobs"), metric(m.queue.per_firm_concurrency_cap, "Concurrent jobs allowed per firm"),
+      metric(m.queue.by_state.failed || 0, "Jobs failed"), metric(m.queue.by_state.succeeded || 0, "Jobs succeeded"),
+      h("h2", null, "Latency"), metric(m.processing_seconds.p50 != null ? `${m.processing_seconds.p50.toFixed(1)}s` : null, "Upload to ready, median"),
+      metric(m.processing_seconds.p95 != null ? `${m.processing_seconds.p95.toFixed(1)}s` : null, "Upload to ready, 95th percentile"),
+      metric(m.query_ms.p50 != null ? `${m.query_ms.p50} ms` : null, "Question, median"), metric(m.query_ms.p95 != null ? `${m.query_ms.p95} ms` : null, "Question, 95th percentile"),
+      metric(m.cache_hit_ratio != null ? `${Math.round(m.cache_hit_ratio * 100)}%` : null, "Answers served from cache"));
     setTimeout(tick, 3000);
   }
   tick();
