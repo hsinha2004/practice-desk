@@ -89,7 +89,7 @@ th.num { font-family: var(--form); }
 .drop strong { color: var(--ink); }
 .drop:hover, .drop.over { border-color: var(--ledger); background: var(--ledger-soft); }
 .results { padding-left: 18px; } .results li { margin: 4px 0; }
-.alert { border-radius: 2px; border-left: 3px solid; padding: 9px 12px; margin: 10px 0; font-size: 13px; }
+.alert { border-radius: 2px; border: 1px solid; padding: 9px 12px; margin: 10px 0; font-size: 13px; }
 .alert.bad { background: var(--red-soft); color: #6e1812; border-color: var(--red); }
 .alert.warn { background: var(--amber-soft); color: #573800; border-color: var(--amber); }
 .alert.info { background: var(--blue-soft); color: #1d3e5e; border-color: var(--blue); }
