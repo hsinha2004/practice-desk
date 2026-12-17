@@ -156,7 +156,7 @@ def _classify_gstin(text, prev):
 
 
 def _docs_for_items(facts, items):
-    """For each item: invoices/credit notes whose line items mostly match it."""
+    """For each item: invoices/credit notes whose line items mostly match it; failing that, any with a matching line item."""
     res = {}
     for item in items:
         terms = _item_terms(item)
@@ -165,9 +165,11 @@ def _docs_for_items(facts, items):
             if f["doc_type"] not in ("invoice", "credit_note") or not f["line_items"]:
                 continue
             m = [li for li in f["line_items"] if _line_matches(li, terms)]
-            if m and len(m) / len(f["line_items"]) >= 0.5:
+            if m:
                 hits.append((f, m))
-        res[item] = {"terms": terms, "hits": hits}
+        # A bill that is mostly this item wins over one with an incidental matching row (steel toe caps on a shoe bill).
+        mostly = [(f, m) for f, m in hits if len(m) / len(f["line_items"]) >= 0.5]
+        res[item] = {"terms": terms, "hits": mostly or hits}
     return res
 
 

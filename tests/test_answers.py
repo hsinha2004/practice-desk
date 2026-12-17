@@ -6,7 +6,8 @@ from app.search import answer
 from tests.conftest import FIX, drain, owner_id, simple_pdf, ws
 
 FILES = {
-    "Juniper Transit": ["01_Juniper_Transit/01_steel_tax_invoice.pdf", "01_Juniper_Transit/03_safety_footwear_invoice.pdf"],
+    "Juniper Transit": ["01_Juniper_Transit/01_steel_tax_invoice.pdf", "01_Juniper_Transit/03_safety_footwear_invoice.pdf",
+                        "04_OCR_And_Recovery/01_text_invoice.pdf"],
     "Meridian Venue Works": ["02_Meridian_Venue_Works/01_steel_distributor_invoice.pdf",
                              "02_Meridian_Venue_Works/03_manufacturer_registration_scan.pdf"],
     "Cedar Fulfilment": ["03_Cedar_Fulfilment/01_cold_chain_service_notice.pdf", "03_Cedar_Fulfilment/02_vendor_agreement_24_pages.pdf"],
@@ -25,7 +26,7 @@ def corpus(tmp_path_factory):
         for f in files:
             assert ingest.accept(db.connect(), w, owner_id(w), f.split("/")[-1], (FIX / f).read_bytes())["status"] == "accepted"
     drain()
-    assert db.row(db.connect(), "SELECT COUNT(*) AS n FROM documents WHERE status='ready'")["n"] == 6
+    assert db.row(db.connect(), "SELECT COUNT(*) AS n FROM documents WHERE status='ready'")["n"] == 7
     yield db.connect()
     db.reset_connection()
     config.DATA_DIR = old
@@ -39,8 +40,14 @@ def test_same_question_different_workspace(corpus):
     j = ask("Juniper Transit", "Who supplied our steel?")
     m = ask("Meridian Venue Works", "Who supplied our steel?")
     assert "Northforge Steelworks" in j["summary"] and "Rivetlane" not in j["summary"]
+    assert "Dockstep" not in j["summary"]  # its steel-toe boot rows are incidental next to a bill that is all steel
     assert "Rivetlane Metals Distribution" in m["summary"] and "Northforge" not in m["summary"]
     assert {c["document_id"] for p in j["parts"] for c in p["citations"]}.isdisjoint({c["document_id"] for p in m["parts"] for c in p["citations"]})
+
+
+def test_supplier_of_a_minority_line_item(corpus):
+    r = ask("Juniper Transit", "Who supplied the cable trays?")  # 1 of 3 rows on JT-2026-014, and on no other bill
+    assert r["status"] == "answered" and "Northbay Supplies" in r["summary"]
 
 
 def test_roles_kept_separate_and_gstin_from_registration(corpus):

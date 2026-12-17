@@ -43,7 +43,7 @@ CACHE_MAX_ENTRIES = _int("PD_CACHE_MAX_ENTRIES", 2000)
 # Bump when extraction output changes shape/quality, or answer composition changes:
 # both are part of the cache key and of the extraction reuse check.
 PIPELINE_VERSION = "extract-2026.12.3"
-ANSWER_VERSION = "answer-2026.12.3"
+ANSWER_VERSION = "answer-2026.12.4"
 
 # Demo / deployment.
 SECURE_COOKIES = _flag("PD_SECURE_COOKIES", "0")
