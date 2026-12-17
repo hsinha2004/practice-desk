@@ -2,6 +2,7 @@
 import pytest
 
 from app.errors import PermanentError
+from app.extract.fields import _flag_odd_codes
 from app.extract.pipeline import extract
 from tests.conftest import FIX, make_pdf
 
@@ -80,6 +81,28 @@ def test_missing_is_not_zero_and_mismatch_is_reported():
     assert rec["status"] == "mismatch" and ex["invoice"]["total"]["value"] == 36.0
     check = next(c for c in rec["checks"] if c["status"] == "mismatch")
     assert check["difference"] == pytest.approx(1.0)
+
+
+def test_unreadable_quantity_is_not_called_unprinted():
+    ex = extract(make_pdf([(50, 60, "TAX INVOICE"), (50, 90, "Invoice No: SYN-002"),
+                           (50, 220, "Description"), (300, 220, "Qty"), (370, 220, "Unit price"), (480, 220, "Amount"),
+                           (50, 240, "Hinge pins"), (300, 240, "30 E4A"), (370, 240, "2.00"), (480, 240, "60.00"),
+                           (50, 256, "Hex bolts"), (300, 256, "10"), (370, 256, "2.00"), (480, 256, "20.00"),
+                           (370, 290, "Total"), (480, 290, "80.00")]), "application/pdf")
+    it = next(i for i in ex["invoice"]["line_items"] if i["description"] == "Hinge pins")
+    assert it["quantity"] is None and any("reads '30 E4A'" in w for w in it["warnings"])
+    assert not any("not printed" in w for w in it["warnings"])
+
+
+def test_code_with_an_odd_shape_is_flagged():
+    rows = [{"sku": s, "warnings": []} for s in ("CT-001", "CT-002", "CT-03", "CT-004", "C-005")]  # confident OCR misreads
+    _flag_odd_codes(rows)
+    assert [bool(r["warnings"]) for r in rows] == [False, False, True, False, True]
+
+
+def test_handwriting_font_note_is_flagged():
+    ex = extract((FIX / "03_Cedar_Fulfilment" / "01_cold_chain_service_notice.pdf").read_bytes(), "application/pdf")
+    assert [(f["type"], f["page"], f["text"]) for f in ex["review_flags"]] == [("handwritten", 2, "Logger export missing - ask depot")]
 
 
 def test_unreadable_and_unsupported_inputs_fail_permanently():

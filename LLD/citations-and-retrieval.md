@@ -36,6 +36,15 @@ segment  (PDF word run or OCR line: text, bbox, conf, id p3-s12)
 marked `boiler`. It moves to the low-weight `boiler` FTS column and is never chosen as an answer sentence. This stops near-identical early
 sections from outranking the one clause that differs.
 
+**Cross-references.** A sentence that points at another section ("This specific rule overrides the standard shipment deadline in Section 01")
+is indexed in the same low-weight column. It describes the *other* section, so "the deadline for a standard shipment" must find Section 01 or 11,
+not the clause that overrides it. The sentence is still quoted when its clause is the answer.
+
+**Form fields.** A `Label: value` line ("Delay: 2 hours 45 minutes against scheduled receipt") is its own sentence, so it is quoted and boxed alone.
+
+**Invoice summary.** Besides the header fields and reconciliation, it lists the distinct goods on the bill ("Goods: Mild-steel flats …"), so
+"the steel invoice" finds the bill whose rows are steel, and it states each mismatch ("computed 232,036.00, printed …, difference +75.00").
+
 ## 3. Retrieval and re-ranking
 
 1. **Concepts.** The question is tokenised (stop words removed), singularised and expanded with a small accounting synonym map
@@ -44,9 +53,16 @@ sections from outranking the one clause that differs.
 2. **Candidates.** One FTS5 `MATCH` with all concept alternatives OR-ed, using `bm25(chunks_fts, 3.0, 1.0, 0.1)` (heading, body, boiler). It is limited to 80 rows and
    filtered by `workspace_id`, `firm_id`, `documents.status='ready'` and the optional `document_id`.
 3. **Re-rank** each candidate:
-   `0.35·bm25_norm + 0.40·concept_coverage + 0.08·phrase_bigrams + 0.15·intent_match + 0.10·named_doc_type − 0.25·empty`.
-   An intent match is a duration for deadline questions, a GSTIN pattern for GSTIN questions, or an amount for money questions.
+   `0.20·bm25_norm + 0.15·bm25_literal_norm + 0.40·concept_coverage + 0.08·phrase_bigrams + 0.15·intent_match + 0.12·field_label + 0.10·named_doc_type − 0.25·empty`.
+   `bm25_literal` scores only the question's own words, so a clause that says "a claim is received" beats one that matches only the synonyms
+   "remedy request". An intent match is a duration for deadline or "how long" questions, a GSTIN pattern for GSTIN questions, an amount for money
+   questions, or a date for "when did / effective from" questions. `field_label` is a `Label: value` line whose label names the asked thing and
+   whose value has the asked shape ("Delay: 2 hours 45 minutes" for "how long was it delayed").
 4. **Answer sentence.** Inside the best passage, pick the non-boilerplate sentence covering the most concepts, with intent signals as the tie-break.
+   A form-field answer also quotes up to two more fields of the same form that carry question words the first lacks ("Carrier: Bluefen Logistics").
+   A list question ("which records are pending?") answered from a table row returns every row of that table that holds the most selective
+   question word the row matched, each cited. A money question answered from an invoice summary, with no document named, notes the other
+   invoices that match about as well.
 5. **Context.** Each evidence item carries its section heading and the neighbouring chunk before and after it (the "parent and surrounding context").
    Only the top passages (at most 8 evidence items) are returned, never the whole document.
 
@@ -59,7 +75,7 @@ Questions are split into parts ("…? What GSTIN is listed for the timber suppli
 | `supplier` ("who supplied our steel") | `facts`: invoices whose **line items** mostly (≥ 50%) match the goods. The match uses description words plus HSN chapter (steel → 72/73, timber → 44, footwear → 64) | Answer = the **seller** party on those bills. Credit notes are reported as returns, never as supply. If the bill names a different manufacturer, a note says so. |
 | `manufacturer` | `Manufacturer:` on the bill, or a GST registration | Never substitutes the seller. If no manufacturer is named, the answer says so. |
 | `gstin_role` ("GSTIN of the timber supplier / the manufacturer") | That party's GSTIN on the bill, or a GST **registration** whose registrant (or trade-name alias) is the same entity | **Never** borrows another party's GSTIN. If none is printed: "Not found in the indexed documents" plus the reason, and a note that the other party's GSTIN was not reused. |
-| `gstin_entity` ("GSTIN of Arcbeam Rolling Works") | Parties and registrations matching the name or alias | Several different values for one entity are listed as a conflict |
+| `gstin_entity` ("GSTIN of Arcbeam Rolling Works") | Registrations, seller and bill-to blocks matching the name or alias; failing those, table rows (a register's Counterparty and GSTIN columns) that name the party | Several different values for one entity are listed, none chosen (`partial`). A value in a GSTIN field that is not a valid GSTIN is shown as printed, marked invalid (`partial`). |
 | `passage` | Clause retrieval (§3) | See abstention and conflicts below |
 
 **Abstention.** If the best passage's coverage of the strong (non-generic) concepts is below **0.6** (or 0.5 when there are fewer than 3 strong

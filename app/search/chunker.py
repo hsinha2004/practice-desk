@@ -19,6 +19,11 @@ from app.extract.layout import union
 SECTION_RE = re.compile(r"^\s*(\d{1,2})\.\s+[A-Z]|^\s*(section|article|schedule|annex(ure)?)\s+[\dA-Z]+\b", re.I)
 CLAUSE_RE = re.compile(r"^\s*(\d{1,2}\.\d{1,2}(?:\.\d{1,2})?)\s+\S")
 SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"(])")
+LABEL_LINE = re.compile(r"^[A-Z][\w ./()'&-]{0,40}:\s+\S")  # "Delay: 2 hours 45 minutes", "Effective from: 01 April 2026"
+# A sentence that points at another section ("This rule overrides the standard deadline in Section 01") describes that
+# section's subject, so it is indexed with the low-weight text: it must not make this clause match "standard deadline".
+XREF_RE = re.compile(r"\b(overrides?|supersedes?|prevails? over|takes precedence over|in place of|replaces?|amends?)\b[^.]*?"
+                     r"\b(?:section|clause|schedule)\s+\d+", re.I)
 MAX_WORDS = 110
 
 
@@ -27,21 +32,35 @@ def _norm_sentence(s):
 
 
 def _sentences(lines):
-    """Split joined line text into sentences; each sentence gets the union bbox of the lines it spans."""
-    text, spans = "", []
+    """Split line text into sentences; each sentence gets the union bbox of the lines it spans.
+    A "Label: value" line is a sentence of its own, so a form field is quoted and boxed alone."""
+    groups, cur = [], []
     for ln in lines:
-        if text:
-            text += " "
-        spans.append((len(text), len(text) + len(ln["text"]), ln["bbox"]))
-        text += ln["text"]
-    out, pos = [], 0
-    for part in SENT_SPLIT.split(text):
-        start = text.find(part, pos)
-        end = start + len(part)
-        pos = end
-        boxes = [b for s, e, b in spans if s < end and e > start and b]
-        if part.strip():
-            out.append({"text": part.strip(), "bbox": union(boxes) if boxes else None})
+        if LABEL_LINE.match(ln["text"]):
+            if cur:
+                groups.append(cur)
+            groups.append([ln])
+            cur = []
+        else:
+            cur.append(ln)
+    if cur:
+        groups.append(cur)
+    out = []
+    for g in groups:
+        text, spans = "", []
+        for ln in g:
+            if text:
+                text += " "
+            spans.append((len(text), len(text) + len(ln["text"]), ln["bbox"]))
+            text += ln["text"]
+        pos = 0
+        for part in SENT_SPLIT.split(text):
+            start = text.find(part, pos)
+            end = start + len(part)
+            pos = end
+            boxes = [b for s, e, b in spans if s < end and e > start and b]
+            if part.strip():
+                out.append({"text": part.strip(), "bbox": union(boxes) if boxes else None, "xref": bool(XREF_RE.search(part))})
     return out
 
 
@@ -168,8 +187,13 @@ def _field_chunks(ex):
             txt += f'. {t["label"]}: {inv["currency"].get("value") or ""} {t["printed_as"]}'
         if inv["original_invoice_ref"].get("value"):
             txt += f'. References original invoice {inv["original_invoice_ref"]["value"]}'
+        goods = list(dict.fromkeys(it["description"].split(" / ")[0].strip() for it in inv["line_items"] if it.get("description")))
+        if goods:  # so "the steel invoice" finds the bill whose rows are steel
+            txt += ". Goods: " + ", ".join(goods[:6]) + (f" and {len(goods) - 6} more" if len(goods) > 6 else "")
         rec = inv["reconciliation"]
-        txt += f'. Reconciliation: {rec["status"].replace("_", " ")} ({rec["rows"]} line items, sum {rec["sum_of_rows"]}).'
+        txt += f'. Reconciliation: {rec["status"].replace("_", " ")} ({rec["rows"]} line items, sum {rec["sum_of_rows"] or 0:,.2f})'
+        txt += "".join(f'; {c["check"]}: computed {c["computed"]:,.2f}, printed {c["printed"]:,.2f}, difference {c["difference"]:+,.2f}'
+                       for c in rec["checks"] if c["status"] == "mismatch") + "."
         ev = t.get("evidence") or inv["invoice_number"].get("evidence") or {"page": 1, "bbox": None}
         out.append({"page": ev["page"], "kind": "field", "section": ex.get("title"), "heading": "Invoice summary",
                     "sentences": [{"text": txt, "bbox": ev["bbox"], "boiler": False}], "bbox": ev["bbox"], "heading_boiler": False})

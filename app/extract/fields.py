@@ -8,6 +8,7 @@ Rules that matter for accountants:
     manufacturer, and GST registrant are separate parties, each with its own evidence.
 """
 import re
+from collections import Counter
 from datetime import date
 
 import statistics
@@ -320,8 +321,14 @@ def extract_line_items(pages):
                 if it["quantity"] is None and it["unit_price"] is None and it["amount"] is None:
                     continue  # caption or section row, not a line item
                 it["missing"] = [k for k in ("description", "quantity", "unit_price", "amount") if it[k] is None]
-                if it["missing"]:
-                    it["warnings"].append(f"{', '.join(it['missing']).replace('_', ' ')} not printed in this row: left empty (null), not zero")
+                printed = {k: cell.get("qty" if k == "quantity" else k, {}).get("text") for k in it["missing"]}
+                blank = [k for k in it["missing"] if not printed[k]]
+                if blank:
+                    it["warnings"].append(f"{', '.join(blank).replace('_', ' ')} not printed in this row: left empty (null), not zero")
+                for k in it["missing"]:
+                    if printed[k]:
+                        it["warnings"].append(f"{k.replace('_', ' ')} reads '{printed[k]}', which is not a number: left empty (null), not zero; "
+                                              "verify against the page image")
                 if it["quantity"] is not None and it["unit_price"] is not None and it["amount"] is not None:
                     exp = round(it["quantity"] * it["unit_price"], 2)
                     if abs(exp - it["amount"]) > max(0.01, abs(it["amount"]) * 0.0005):
@@ -329,7 +336,23 @@ def extract_line_items(pages):
                 if it["min_confidence"] < 0.85:
                     it["warnings"].append(f"low OCR confidence ({it['min_confidence']:.2f}) in this row: verify against the page image")
                 items.append(it)
+            _flag_odd_codes([it for it in items if it["page"] == p["page"] and it["min_confidence"] < 1.0])
     return items, tables
+
+
+def _flag_odd_codes(rows):
+    """OCR rows only: a SKU whose shape (letters/digits/dashes) differs from most of its column's is a likely misread
+    (CT-003 read as CT-03), even when the engine was confident about it."""
+    shape = {id(it): re.sub(r"\d", "9", re.sub(r"[A-Za-z]", "A", it["sku"])) for it in rows if it["sku"]}
+    if len(shape) < 4:
+        return
+    common, n = Counter(shape.values()).most_common(1)[0]
+    if n < 0.6 * len(shape):
+        return
+    for it in rows:
+        if it["sku"] and shape[id(it)] != common:
+            it["warnings"].append(f"SKU '{it['sku']}' does not match the pattern of the other SKUs in this table: possible OCR misread, "
+                                  "verify against the page image")
 
 
 def extract_totals(pages, item_rows=()):

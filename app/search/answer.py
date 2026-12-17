@@ -262,9 +262,10 @@ def _gstin_sources(facts, name):
     """Every place a GSTIN is printed for exactly this legal entity: registrations first, then seller blocks."""
     src = [(f, p, "GST registration") for f, p in _registrations_for(facts, name) if p.get("gstin")]
     for f in facts:
-        for p in _party(f, "seller"):
-            if _same_entity(p["name"], name) and p.get("gstin"):
-                src.append((f, p, "seller block of the bill"))
+        for role, how in (("seller", "seller block of the bill"), ("buyer", "bill-to block of the bill")):
+            for p in _party(f, role):
+                if _same_entity(p["name"], name) and p.get("gstin"):
+                    src.append((f, p, how))
     return src
 
 
@@ -333,13 +334,53 @@ def answer_gstin_role(facts, role, items):
     return {"status": status, "answer": " ".join(lines) or NOT_FOUND, "citations": [c for c in cites if c], "notes": notes}
 
 
-def answer_gstin_entity(facts, name):
+def _norm(s):
+    return " ".join(re.findall(r"[a-z0-9]+", (s or "").lower()))
+
+
+def _gstin_from_tables(conn, ws, name, document_id):
+    """Every table row (e.g. a register's Counterparty | GSTIN columns) that names this party and prints a GSTIN in that row."""
+    words = re.findall(r"[a-z0-9]+", name.lower())
+    if not words:
+        return {}
+    sql = """SELECT c.*, d.title AS doc_title, d.filename, d.doc_type FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid
+             JOIN documents d ON d.id = c.document_id
+             WHERE chunks_fts MATCH ? AND c.kind = 'table_row' AND c.workspace_id = ? AND c.firm_id = ? AND d.status = 'ready'"""
+    args = ['"' + " ".join(words) + '"', ws["id"], ws["firm_id"]]
+    if document_id:
+        sql += " AND c.document_id = ?"
+        args.append(document_id)
+    found = {}
+    for r in db.rows(conn, sql + " ORDER BY c.document_id, c.ord", *args):
+        if f" {_norm(name)} " in f" {_norm(r['body'])} ":
+            for g in retrieve.GSTIN_RE.findall(r["body"]):
+                found.setdefault(g, []).append(dict(r, bbox=json.loads(r["bbox_json"])))
+    return found
+
+
+def answer_gstin_entity(facts, name, conn=None, ws=None, document_id=None):
     src = _gstin_sources(facts, name)
-    if not src:
-        return {"status": "not_found", "answer": f"{NOT_FOUND} No GST registration or bill in this workspace prints a GSTIN for '{name}'.",
-                "citations": [], "notes": []}
-    t, c, n = _gstin_lines(src[0][1]["name"], src, "")
-    return {"status": "answered", "answer": t.replace("GSTIN of  ", "GSTIN of "), "citations": c, "notes": n}
+    if src:
+        t, c, n = _gstin_lines(src[0][1]["name"], src, "")
+        valid = any(p["gstin"]["valid_format"] for _, p, _ in src)
+        if not valid:
+            n.append(f"No valid 15-character GSTIN is printed for {src[0][1]['name']}; the value in its GSTIN field is shown as printed.")
+        return {"status": "answered" if valid else "partial", "answer": t.replace("GSTIN of  ", "GSTIN of "), "citations": c, "notes": n}
+    rows = _gstin_from_tables(conn, ws, name, document_id) if conn is not None else {}
+    if rows:
+        lines, cites = [], []
+        for g, ps in rows.items():
+            p = ps[0]
+            lines.append(f"{g} ({p['doc_title']}, p.{p['page']}, {len(ps)} row{'s' if len(ps) > 1 else ''})")
+            cites.append({"document_id": p["document_id"], "title": p["doc_title"], "filename": p["filename"], "doc_type": p["doc_type"],
+                          "page": p["page"], "bbox": p["bbox"], "text": p["body"], "label": f"Row naming {name}"})
+        if len(rows) == 1:
+            return {"status": "answered", "answer": f"GSTIN listed for {name}, in the same table row: {lines[0]}.", "citations": cites, "notes": []}
+        return {"status": "partial", "citations": cites[:8],
+                "answer": f"No single GSTIN: the rows that name {name} list {len(rows)} different GSTINs: " + "; ".join(lines) + ".",
+                "notes": [f"Different GSTINs are listed for {name} in different rows; each is cited, none was chosen."]}
+    return {"status": "not_found", "answer": f"{NOT_FOUND} No GST registration, bill or register row in this workspace prints a GSTIN for '{name}'.",
+            "citations": [], "notes": []}
 
 
 # ------------------------------------------------------------------ passage answers
@@ -375,15 +416,73 @@ def answer_passage(conn, ws, text, document_id, carried):
     nxt = best["sentences"][i_s[0] + 1] if i_s and i_s[0] + 1 < len(best["sentences"]) else None
     if nxt and not nxt.get("boiler") and PRECEDENCE_RE.search(nxt["text"]):
         answer += " " + nxt["text"]
+    if sent and retrieve.LABEL_SENT.match(sent["text"]):
+        answer = "; ".join([answer] + _other_fields(best, sent, strong))
     where = f"{best['doc_title']}, p.{best['page']}" + (f", {best['heading']}" if best["heading"] else "")
     out = {"status": "answered", "answer": f"{answer} ({where})", "citations": [], "notes": [],
            "evidence": [_evidence(conn, p, (retrieve.best_sentence(p, cs, its) or (None, None))[1], i + 1) for i, p in enumerate(ps[:5])]}
     out["citations"] = [{"document_id": best["document_id"], "title": best["doc_title"], "filename": best["filename"], "doc_type": best["doc_type"],
                          "page": best["page"], "bbox": (sent or {}).get("bbox") or best["bbox"], "text": answer, "label": best["heading"] or best["section"]}]
+    if best["kind"] == "field" and not document_id:  # "What is the total amount due?" with several bills in the workspace
+        rivals = dict.fromkeys(p["doc_title"] for p in ps[1:6] if p["kind"] == "field" and p["heading"] == best["heading"]
+                               and p["document_id"] != best["document_id"] and best["score"] - p["score"] < 0.05)
+        if rivals:
+            out["notes"].append(f"Other documents match this question about as well: {', '.join(rivals)}. "
+                                "Name the document, or ask from its page, to pick one.")
+    if best["kind"] == "table_row" and LIST_Q.search(text):
+        word, rows = _matching_rows(conn, best, strong)
+        if len(rows) > 1:
+            out["answer"] = f"{len(rows)} rows of the table in {best['doc_title']} contain '{word}': " + " | ".join(
+                f"{r['body']} (p.{r['page']})" for r in rows) + "."
+            out["citations"] = [{"document_id": best["document_id"], "title": best["doc_title"], "filename": best["filename"],
+                                 "doc_type": best["doc_type"], "page": r["page"], "bbox": json.loads(r["bbox_json"]), "text": r["body"],
+                                 "label": best["heading"]} for r in rows]
     if "duration" in its:
         out["conflicts"] = _duration_conflicts(best, answer, ps, cs, its)
         if out["conflicts"]:
             out["notes"].append(_conflict_note(best, out["conflicts"]))
+    return out
+
+
+LIST_Q = re.compile(r"^\s*(which|list|show)\b|^\s*what (are|were)\b|\b(all|every)\b", re.I)
+
+
+def _matching_rows(conn, best, strong):
+    """'Which records are pending?': every row of the chosen row's table that has the most selective question word
+    the chosen row matched. Returns (word, rows); one row when no question word narrows the table to a short list."""
+    rows = db.rows(conn, "SELECT page, body, bbox_json FROM chunks WHERE document_id=? AND kind='table_row' AND heading IS ? ORDER BY ord",
+                   best["document_id"], best["heading"])
+
+    def has(c, body):
+        return bool({retrieve._root(a) for a in c["alts"]} & {retrieve._root(t) for t in retrieve.tokens(body)})
+    pick = None
+    for c in strong:
+        if has(c, best["body"]):
+            n = [r for r in rows if has(c, r["body"])]
+            if pick is None or len(n) < len(pick[1]):
+                pick = (c["key"], n)
+    if not pick or len(pick[1]) >= len(rows) or len(pick[1]) > 25:
+        return None, []
+    return pick
+
+
+def _other_fields(passage, sent, strong):
+    """Up to two more 'Label: value' lines of the same form that carry question words the chosen line lacks."""
+    def roots(text):
+        return {retrieve._root(t) for t in retrieve.tokens(text)}
+    have = roots(sent["text"])
+    want = [c for c in strong if not {retrieve._root(a) for a in c["alts"]} & have]
+    out = []
+    for s in passage["sentences"]:
+        if s is sent or s.get("boiler") or not retrieve.LABEL_SENT.match(s["text"]):
+            continue
+        r = roots(s["text"])
+        hit = [c for c in want if {retrieve._root(a) for a in c["alts"]} & r]
+        if hit:
+            out.append(s["text"])
+            want = [c for c in want if c not in hit]
+        if len(out) == 2 or not want:
+            break
     return out
 
 
@@ -491,7 +590,7 @@ def compute(conn, ws, question, document_id=None):
         elif kind["intent"] == "gstin_role":
             res = answer_gstin_role(facts, kind["role"], kind["items"])
         elif kind["intent"] == "gstin_entity":
-            res = answer_gstin_entity(facts, kind["name"])
+            res = answer_gstin_entity(facts, kind["name"], conn, ws, document_id)
         else:
             needs_carry = bool(re.search(r"\b(it|its|they|them|this|that|those|these)\b", text, re.I)) and carried
             res = answer_passage(conn, ws, text, document_id, carried if needs_carry else None)

@@ -18,8 +18,9 @@ def write_index(conn, doc, chunks, facts):
         conn.execute("DELETE FROM chunks_fts WHERE rowid IN (SELECT id FROM chunks WHERE document_id=?)", (doc["id"],))
         conn.execute("DELETE FROM chunks WHERE document_id=?", (doc["id"],))
         for c in chunks:
-            body = " ".join(s["text"] for s in c["sentences"] if not s.get("boiler"))
-            boiler = " ".join(s["text"] for s in c["sentences"] if s.get("boiler"))
+            low = [s.get("boiler") or s.get("xref") for s in c["sentences"]]  # see chunker.XREF_RE
+            body = " ".join(s["text"] for s, lo in zip(c["sentences"], low) if not lo)
+            boiler = " ".join(s["text"] for s, lo in zip(c["sentences"], low) if lo)
             heading = " ".join(x for x in [c.get("section") if c["kind"] in ("clause",) else None,
                                            None if c.get("heading_boiler") else c.get("heading")] if x)
             if c.get("heading_boiler"):

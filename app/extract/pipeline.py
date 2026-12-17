@@ -9,6 +9,7 @@ All coordinates are reported in page units: PDF points for PDF pages, pixels for
 """
 import io
 import math
+import re
 import time
 import warnings
 
@@ -36,6 +37,26 @@ def _text_quality(text):
     bad = t.count("�") + sum(1 for c in t if ord(c) < 32 and c not in "\n\t\r")
     alnum = sum(c.isalnum() for c in t)
     return 0.0 if bad > len(t) * 0.05 else alnum / len(t)
+
+
+# Text drawn in a handwriting-style font is a typed stand-in for a handwritten note (a digital "sticky note").
+HAND_FONT = re.compile(r"caveat|handwrit|hand\b|script|brush|marker|comic|kalam|indie ?flower|shadows|homemade|dancing|pacifico|cursive", re.I)
+
+
+def _font_flags(page, segs, page_no):
+    flags = []
+    for b in page.get_text("dict")["blocks"]:
+        for ln in b.get("lines", []):
+            for sp in ln["spans"]:
+                if not sp["text"].strip() or not HAND_FONT.search(sp["font"]):
+                    continue
+                for s in segs:
+                    if not s.get("flag") and _overlap_ratio(s["bbox"], list(sp["bbox"])) > 0.5:
+                        s["flag"] = "handwritten"
+                        flags.append({"type": "handwritten", "page": page_no, "bbox": s["bbox"], "seg_id": s["id"], "text": s["text"],
+                                      "ocr_guess": None, "confidence": 1.0,
+                                      "reasons": [f"set in a handwriting-style font ({sp['font']}): treated as a handwritten annotation"]})
+    return flags
 
 
 def _text_layer_segments(page, page_no):
@@ -198,7 +219,7 @@ def _extract_pdf_page(page, page_no):
     img_cover = sum((b[2] - b[0]) * (b[3] - b[1]) for b in (ii["bbox"] for ii in img_infos)) / (w * h)
     if quality >= 0.3:
         segs = _text_layer_segments(page, page_no)
-        flags = []
+        flags = _font_flags(page, segs, page_no)
         route = "text_layer"
         big = [ii["bbox"] for ii in img_infos if (ii["bbox"][2] - ii["bbox"][0]) * (ii["bbox"][3] - ii["bbox"][1]) > 0.08 * w * h]
         if big:

@@ -2,14 +2,14 @@
  "meta": {
   "documents": 14,
   "pages": 47,
-  "batch_processing_seconds": 62.7,
-  "total_eval_seconds": 118.4,
+  "batch_processing_seconds": 50.8,
+  "total_eval_seconds": 98.0,
   "python": "3.13.7",
   "platform": "Windows-11-10.0.26300-SP0",
   "cpu_count": 8,
   "worker_threads": 1,
-  "pipeline_version": "extract-2026.12.3",
-  "answer_version": "answer-2026.12.4"
+  "pipeline_version": "extract-2026.12.4",
+  "answer_version": "answer-2026.12.5"
  },
  "checks": [
   {
@@ -125,7 +125,7 @@
    "area": "Retrieval \u00b7 buried clause",
    "input": "Cedar: \"What is the claim deadline for a delayed temperature-controlled shipment? Does t\u2026\"",
    "expected": "14 calendar days after the scheduled delivery date (\u00a713.2, p.13), overriding the 30-day standard rule (\u00a71.2, p.1)",
-   "observed": "The parties agree that for a delayed temperature-controlled shipment, a remedy request must be received within 14 calendar days after the scheduled delivery date. This specific rule overrides the stan | conflicts: [('overridden', '30 calendar days', 1), ('different_value', '20 business days', 9), ('different_value', '30-calendar-day', 11)]",
+   "observed": "The parties agree that for a delayed temperature-controlled shipment, a remedy request must be received within 14 calendar days after the scheduled delivery date. This specific rule overrides the stan | conflicts: [('overridden', '30 calendar days', 1), ('different_value', '30-calendar-day', 11), ('different_value', '20 business days', 9)]",
    "pass": true,
    "note": "Ranked evidence sent to the answer step: 7 passages (not the 24-page agreement)."
   },
@@ -161,7 +161,7 @@
    "area": "Retrieval \u00b7 amendment link",
    "input": "Meridian: \"Which invoice does the credit note reference?\"",
    "expected": "CN-RM-071 references original invoice RM-071",
-   "observed": "Credit note CN-RM-071, dated 2026-12-02, from Rivetlane Metals Distribution, billed to Meridian Venue Works. Amount due as printed: INR -2,102.76. References original invoice RM-071. Reconciliation: r",
+   "observed": "Credit note CN-RM-071, dated 2026-12-02, from Rivetlane Metals Distribution, billed to Meridian Venue Works. Amount due as printed: INR -2,102.76. References original invoice RM-071. Goods: Return: Mi",
    "pass": true,
    "note": ""
   },
@@ -170,7 +170,7 @@
    "area": "Reuse \u00b7 repeat query",
    "input": "Cedar: \"What is the claim deadline for a delayed temperature-controlled shipment?\" asked twice (second with different case/spacing)",
    "expected": "Second call is a cache hit with the same key and identical answer; marked as reused",
-   "observed": "first hit=False 40.6 ms; second hit=True 0.2 ms; key 24c4e17a29152a18; age 0.0s",
+   "observed": "first hit=False 58.1 ms; second hit=True 0.2 ms; key dad594c8fec6122d; age 0.1s",
    "pass": true,
    "note": "Key = sha256(firm, workspace, normalised question, document scope, index version, pipeline version, answer version)."
   },
@@ -179,7 +179,7 @@
    "area": "Reuse \u00b7 scoped to workspace",
    "input": "Same question in Juniper",
    "expected": "Not reused across workspaces",
-   "observed": "hit=False key d1d1e5c993c57e69",
+   "observed": "hit=False key bee4352ea6f1bd70",
    "pass": true,
    "note": ""
   },
@@ -188,7 +188,7 @@
    "area": "Reliability \u00b7 duplicate upload",
    "input": "Re-upload the steel invoice bytes under a new filename",
    "expected": "Reported as duplicate of the existing document; no new record; no duplicate search hit",
-   "observed": "status duplicate \u2192 doc_89bd8c1a0088413c9828; documents 4\u21924; steel citations 2\u21922",
+   "observed": "status duplicate \u2192 doc_af0c12c2ea3846238afd; documents 4\u21924; steel citations 2\u21922",
    "pass": true,
    "note": ""
   },
@@ -242,14 +242,14 @@
    "area": "Tenancy \u00b7 cross-firm isolation under load",
    "input": "Harbourview asks 3 questions while Ledgerline's 2-page OCR scan is processing",
    "expected": "Harbourview answers stay fast and contain only Pine Studio documents",
-   "observed": "Ledgerline doc processing during the queries; Harbourview latencies [34.3, 2.9, 4.1] ms; last answer cites [('Invoice CT-205 \u00b7 Cedarline Timber Company', 1)]",
+   "observed": "Ledgerline doc processing during the queries; Harbourview latencies [27.8, 4.0, 3.0] ms; cited 1 document(s), all in Pine Studio: True",
    "pass": true,
    "note": "Queries never wait for OCR: workers run in a separate process, and the per-firm concurrency cap stops one firm's batch from taking every worker."
   },
   {
    "id": "A1",
    "area": "Access \u00b7 unassigned member of same firm",
-   "input": "meera@ledgerline.test opens a Juniper citation link /api/workspaces/ws_3df921ef667d41919238/\u2026",
+   "input": "meera@ledgerline.test opens a Juniper citation link /api/workspaces/ws_e3daf298bbd34b4fa60a/\u2026",
    "expected": "404 on citation image, document and ask",
    "observed": "(page, doc, ask, Meridian list) = (404, 404, 404, 200)",
    "pass": true,

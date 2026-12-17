@@ -9,7 +9,8 @@ FILES = {
     "Juniper Transit": ["01_Juniper_Transit/01_steel_tax_invoice.pdf", "01_Juniper_Transit/03_safety_footwear_invoice.pdf",
                         "04_OCR_And_Recovery/01_text_invoice.pdf"],
     "Meridian Venue Works": ["02_Meridian_Venue_Works/01_steel_distributor_invoice.pdf",
-                             "02_Meridian_Venue_Works/03_manufacturer_registration_scan.pdf"],
+                             "02_Meridian_Venue_Works/03_manufacturer_registration_scan.pdf",
+                             "02_Meridian_Venue_Works/04_GST_sectionwise_invoice_register.pdf"],
     "Cedar Fulfilment": ["03_Cedar_Fulfilment/01_cold_chain_service_notice.pdf", "03_Cedar_Fulfilment/02_vendor_agreement_24_pages.pdf"],
 }
 
@@ -26,7 +27,7 @@ def corpus(tmp_path_factory):
         for f in files:
             assert ingest.accept(db.connect(), w, owner_id(w), f.split("/")[-1], (FIX / f).read_bytes())["status"] == "accepted"
     drain()
-    assert db.row(db.connect(), "SELECT COUNT(*) AS n FROM documents WHERE status='ready'")["n"] == 7
+    assert db.row(db.connect(), "SELECT COUNT(*) AS n FROM documents WHERE status='ready'")["n"] == 8
     yield db.connect()
     db.reset_connection()
     config.DATA_DIR = old
@@ -48,6 +49,39 @@ def test_same_question_different_workspace(corpus):
 def test_supplier_of_a_minority_line_item(corpus):
     r = ask("Juniper Transit", "Who supplied the cable trays?")  # 1 of 3 rows on JT-2026-014, and on no other bill
     assert r["status"] == "answered" and "Northbay Supplies" in r["summary"]
+
+
+def test_bill_named_by_its_goods(corpus):
+    r = ask("Juniper Transit", "What is the total amount due on the steel invoice?")  # "steel" is in NST-441's rows, not its header
+    assert "NST-441" in r["summary"] and "112,406.80" in r["summary"]
+
+
+def test_form_field_answers(corpus):
+    r = ask("Cedar Fulfilment", "How long was the shipment delayed?")
+    assert "2 hours 45 minutes" in r["summary"] and r["parts"][0]["citations"][0]["page"] == 1
+    r = ask("Meridian Venue Works", "When did Arcbeam's GST registration take effect?")
+    assert "01 April 2026" in r["summary"]
+
+
+def test_literal_words_beat_synonyms_and_cross_references(corpus):
+    r = ask("Cedar Fulfilment", "When is a claim considered received?")  # 20.2, not the remedy-request clauses
+    assert r["parts"][0]["citations"][0]["page"] == 20
+    r = ask("Cedar Fulfilment", "What is the deadline for a standard shipment delay claim?")
+    # 13.2 only *mentions* the standard deadline (to override it); the standard clause itself says 30 days
+    assert "30" in r["parts"][0]["answer"] and r["parts"][0]["citations"][0]["page"] != 13
+
+
+def test_list_question_returns_every_matching_row(corpus):
+    p = ask("Cedar Fulfilment", "Which evidence records are still pending?")["parts"][0]
+    assert "Transfer logger export" in p["answer"] and "Missing evidence statement" in p["answer"] and "Signed waybill" not in p["answer"]
+    assert len(p["citations"]) == 2
+
+
+def test_gstin_from_register_rows_and_invalid_values(corpus):
+    r = ask("Meridian Venue Works", "What is the GSTIN of Mallowleaf Events?")
+    assert r["status"] == "partial" and "05DEMOX0830D1ZX" in r["summary"] and "05DEMOX0879D1ZX" in r["summary"]  # rows differ: none chosen
+    r = ask("Juniper Transit", "What is the GSTIN of Juniper Transit?")
+    assert r["status"] == "partial" and "not a valid GSTIN format" in r["summary"]
 
 
 def test_roles_kept_separate_and_gstin_from_registration(corpus):

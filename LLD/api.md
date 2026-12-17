@@ -113,7 +113,7 @@ Coordinates: `bbox = [x0, y0, x1, y1]`, origin top-left, in PDF points for PDFs 
 
 ```jsonc
 {
-  "document_id": "doc_…", "filename": "…", "sha256": "…", "pipeline_version": "extract-2026.12.3",
+  "document_id": "doc_…", "filename": "…", "sha256": "…", "pipeline_version": "extract-2026.12.4",
   "page_count": 2, "timing_seconds": 18.3,
   "doc_type": "invoice | credit_note | gst_registration | register | agreement | notice | receiving_record | other",
   "doc_type_label": "Invoice", "title": "Invoice CT-205 · Cedarline Timber Company",
@@ -160,5 +160,8 @@ Coordinates: `bbox = [x0, y0, x1, y1]`, origin top-left, in PDF points for PDFs 
 ```
 
 **Missing vs zero.** A value that is not printed is `null`, its key is listed in the row's `missing`, and a row warning says so.
+A cell that is printed but does not read as a number (OCR gave "30 E4A") is also `null`, and its warning quotes what was read.
+On OCR'd tables a SKU whose shape differs from the rest of its column (CT-03 among CT-001 … CT-024) gets a "possible OCR misread" row warning,
+even when the engine was confident. Text-layer text set in a handwriting-style font is a `handwritten` review flag.
 A printed `0` or `0.00` is the number `0.0`. Totals are never computed into a printed field: when the sum of rows differs from the printed
 figure, the printed value stays as printed and a `mismatch` check plus a high-severity warning report the difference.

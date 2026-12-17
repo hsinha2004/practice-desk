@@ -34,6 +34,10 @@ SYNONYMS = {
 DURATION_RE = re.compile(r"\b\d+[\s-]*(?:calendar|business|working|clear)?[\s-]*(?:day|week|month|hour|year)s?\b", re.I)
 MONEY_RE = re.compile(r"\b\d{1,3}(?:,\d{2,3})+(?:\.\d{2})?\b|\b\d+\.\d{2}\b")
 GSTIN_RE = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]\b")
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*"
+DATE_RE = re.compile(rf"\b\d{{1,2}}[ /.-](?:\d{{1,2}}|{_MONTH})[ /.-]\d{{2,4}}\b|\b\d{{4}}-\d{{2}}-\d{{2}}\b|\b{_MONTH} \d{{1,2}},? \d{{4}}\b", re.I)
+INTENT_PHRASES = re.compile(r"\bhow (long|many|much)\b|\bby when\b", re.I)  # carry the intent, not a topic
+LABEL_SENT = re.compile(r"^([A-Z][\w ./()'&-]{0,40}):\s+(\S.*)$")
 DOC_TYPE_WORDS = [("notice", r"\bnotices?\b"), ("agreement", r"\bagreements?\b|\bcontracts?\b"),
                   ("credit_note", r"\bcredit notes?\b"), ("gst_registration", r"\bregistration (record|certificate)s?\b"),
                   ("register", r"\bregisters?\b"), ("receiving_record", r"\breceiving (log|record|register)s?\b|\bpacket\b"),
@@ -57,7 +61,7 @@ def _singular(w):
 def concepts(question):
     """Query concepts: [{"key", "alts", "weak"}], de-duplicated, stop words removed."""
     out, seen = [], set()
-    for t in tokens(question):
+    for t in tokens(INTENT_PHRASES.sub(" ", question)):
         if t in STOP or len(t) < 2:
             continue
         s = _singular(t)
@@ -75,8 +79,11 @@ def intents(question):
     found = set()
     if re.search(r"\b(deadline|how long|time limit|within|by when|how many days|due date|filing interval|period)\b", q):
         found.add("duration")
-    if re.search(r"\bgstin\b|\bgst (no|number|registration)\b", q):
+    if re.search(r"\bgstin\b|\bgst (no|number)\b|\bgst registration (no|number)\b", q):
         found.add("gstin")
+    if re.search(r"\b(when (did|was|were|does|do|is)|what date|which date|date of|effective (from|date)|takes? effect|took effect)\b", q) \
+            and "duration" not in found:
+        found.add("date")
     if re.search(r"\b(total|amount|how much|value|sum)\b", q):
         found.add("money")
     return found
@@ -142,7 +149,16 @@ def search(conn, ws, question, document_id=None, limit=8, extra_concepts=None):
     for a, b in zip(words, words[1:]):
         for r in db.rows(conn, f"SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? AND rowid IN ({marks})", f'"{a} {b}"', *ids):
             phrase[r["rowid"]] = phrase.get(r["rowid"], 0) + 1
+    # BM25 over the question's own words: a clause that says "claim" beats one that only matches the synonym "remedy request"
+    lit = sorted({t for c in cs if not c.get("carried") for t in {c["key"], *[a for a in c["alts"] if a in tokens(question)]}})
+    bm_lit = {}
+    if lit:
+        for r in db.rows(conn, f"""SELECT rowid, bm25(chunks_fts, 3.0, 1.0, 0.1) AS bm FROM chunks_fts
+                                   WHERE chunks_fts MATCH ? AND rowid IN ({marks})""", " OR ".join(f'"{t}"' for t in lit), *ids):
+            bm_lit[r["rowid"]] = -r["bm"]
+    best_lit = max(bm_lit.values(), default=0) or 1.0
     strong = [c for c in cs if not c["weak"] and not c.get("carried")]
+    roots = {_root(a) for c in strong for a in c["alts"]}
     weight = {c["key"]: (0.5 if c["weak"] or c.get("carried") else 1.0) for c in cs}
     total_w = sum(weight.values())
     best_bm = max(-c["bm"] for c in cands) or 1.0
@@ -152,19 +168,41 @@ def search(conn, ws, question, document_id=None, limit=8, extra_concepts=None):
         coverage = sum(weight[k] for k in got) / total_w
         strong_cov = (sum(1 for s in strong if s["key"] in got) / len(strong)) if strong else coverage
         text = f'{c["heading"] or ""} {c["body"]}'
-        intent_hit = ("duration" in its and bool(DURATION_RE.search(c["body"]))) or \
-                     ("gstin" in its and bool(GSTIN_RE.search(c["body"]))) or \
-                     ("money" in its and bool(MONEY_RE.search(c["body"])))
-        score = (0.35 * (-c["bm"] / best_bm) + 0.40 * coverage + 0.08 * min(phrase.get(c["id"], 0), 3) / 3
-                 + (0.15 if intent_hit else 0) + (0.10 if named and c["doc_type"] in named else 0)
+        intent_hit = _intent_hit(c["body"], its)
+        sents = json.loads(c["sentences_json"])
+        label_hit = any(_label_answers(s["text"], roots, its) for s in sents if not s.get("boiler"))
+        score = (0.20 * (-c["bm"] / best_bm) + 0.15 * bm_lit.get(c["id"], 0) / best_lit + 0.40 * coverage
+                 + 0.08 * min(phrase.get(c["id"], 0), 3) / 3
+                 + (0.15 if intent_hit else 0) + (0.12 if label_hit else 0) + (0.10 if named and c["doc_type"] in named else 0)
                  - (0.25 if not c["body"].strip() else 0))
         out.append({"chunk_id": c["id"], "document_id": c["document_id"], "doc_title": c["doc_title"], "filename": c["filename"],
                     "doc_type": c["doc_type"], "page": c["page"], "kind": c["kind"], "section": c["section"], "heading": c["heading"],
-                    "body": c["body"], "text": text.strip(), "sentences": json.loads(c["sentences_json"]), "bbox": json.loads(c["bbox_json"]),
+                    "body": c["body"], "text": text.strip(), "sentences": sents, "bbox": json.loads(c["bbox_json"]),
                     "ord": c["ord"], "bm25": round(-c["bm"], 3), "coverage": round(coverage, 3), "strong_coverage": round(strong_cov, 3),
                     "matched": sorted(got), "intent_match": intent_hit, "score": round(score, 4)})
     out.sort(key=lambda r: -r["score"])
     return {"concepts": cs, "passages": out[:max(limit, 1) * 3], "missing": missing, "intents": sorted(its), "named_types": named}
+
+
+def _root(w):
+    """Crude stem for matching a field label to a question word: delayed/delay, effective/effect, shipments/shipment."""
+    w = w.lower()
+    for suf in ("ations", "ation", "ings", "ing", "ives", "ive", "ions", "ion", "ed", "es", "s"):
+        if w.endswith(suf) and len(w) - len(suf) >= 4:
+            w = w[:-len(suf)]
+            break
+    return w[:6]
+
+
+def _intent_hit(text, its):
+    return ("duration" in its and bool(DURATION_RE.search(text))) or ("gstin" in its and bool(GSTIN_RE.search(text))) or \
+           ("money" in its and bool(MONEY_RE.search(text))) or ("date" in its and bool(DATE_RE.search(text)))
+
+
+def _label_answers(text, roots, its):
+    """'Delay: 2 hours 45 minutes' answers 'how long was it delayed': the label names the asked thing, the value has the asked shape."""
+    m = LABEL_SENT.match(text)
+    return bool(m and its and {_root(t) for t in tokens(m.group(1))} & roots and _intent_hit(m.group(2), its))
 
 
 def best_sentence(passage, cs, its):
@@ -182,6 +220,10 @@ def best_sentence(passage, cs, its):
             score += 2
         if "money" in its and MONEY_RE.search(s["text"]):
             score += 1
+        if "date" in its and DATE_RE.search(s["text"]):
+            score += 2
+        if _label_answers(s["text"], {_root(a) for alts in keys.values() for a in alts}, its):
+            score += 2
         if score > best_s:
             best, best_s = (i, s), score
     return best

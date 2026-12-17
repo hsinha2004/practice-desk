@@ -66,6 +66,10 @@ def cites(r):
     return [(c["title"], c["page"]) for p in r["parts"] for c in p.get("citations", [])]
 
 
+def cited_ids(r):
+    return {c["document_id"] for p in r["parts"] for c in p.get("citations", [])}
+
+
 def money(v):
     return f"{v:,.2f}" if isinstance(v, (int, float)) else str(v)
 
@@ -361,10 +365,12 @@ def reliability_checks():
     try:
         r = upload("Cedar Fulfilment", "01_Juniper_Transit/02_timber_handwritten_scan.pdf")
         wait_status(r["document_id"], ("processing",))
-        lat = []
+        lat, got = [], set()
+        pine = {d["id"] for d in db.rows(conn, "SELECT id FROM documents WHERE workspace_id=?", W("Pine Studio")["id"])}
         for qq in ("What is the total amount due?", "Who is the seller?", "What is the invoice number?"):
             res = ask("Pine Studio", qq)
             lat.append(res["latency_ms"])
+            got |= cited_ids(res)
         status_mid = db.row(conn, "SELECT status FROM documents WHERE id=?", r["document_id"])["status"]
         wait_status(r["document_id"], ("ready", "failed"), timeout=300)
     finally:
@@ -372,8 +378,8 @@ def reliability_checks():
         for t in ts:
             t.join(timeout=60)
     check("B7", "Tenancy · cross-firm isolation under load", "Harbourview asks 3 questions while Ledgerline's 2-page OCR scan is processing",
-          "Harbourview answers stay fast and contain only Pine Studio documents", f"Ledgerline doc {status_mid} during the queries; Harbourview latencies {lat} ms; last answer cites {cites(res)[:2]}",
-          status_mid == "processing" and max(lat) < 2000 and all("Quartz" in t or "QP-" in t or "Cedarline" in t or "CT-205" in t for t, _ in cites(res)),
+          "Harbourview answers stay fast and contain only Pine Studio documents", f"Ledgerline doc {status_mid} during the queries; Harbourview latencies {lat} ms; cited {len(got)} document(s), all in Pine Studio: {bool(got) and got <= pine}",
+          status_mid == "processing" and max(lat) < 2000 and bool(got) and got <= pine,
           "Queries never wait for OCR: workers run in a separate process, and the per-firm concurrency cap stops one firm's batch from taking every worker.")
 
 
@@ -430,8 +436,9 @@ def write_markdown(meta):
               "crosses printed text. OCR detects ink there but returns no reliable text, so the region is flagged as *unrecognised mark* or "
               "*overlapping text* for human review instead of being guessed. The same note on page 2 is clear and is transcribed. Fixing this "
               "needs a handwriting-specific model (for example TrOCR or a hosted document AI) on flagged regions only.",
-              "2. **OCR character slips on dense IDs.** In the skewed timber scan, SKUs such as `CT-005` are read as `CT---05` with confidence 0.77–0.83. "
-              "They are flagged as low-confidence rows, and SKUs are not used as keys anywhere.",
+              "2. **OCR character slips on dense IDs.** In the skewed timber scan, SKUs such as `CT-005` are read as `CT---05` with confidence 0.77–0.83, "
+              "and `CT-003` as `CT-03` with 0.86, above the review threshold. Every SKU whose shape differs from the rest of its column is flagged "
+              "as a possible misread, whatever the confidence; the text is not corrected, and SKUs are not used as keys anywhere.",
               "3. **Answers are extractive.** The answer shows the supporting sentence, its section, and the facts that were found. It does not paraphrase. "
               "Questions outside the supported intents (supplier, manufacturer, GSTIN by role or entity, passage questions) fall back to ranked "
               "passages, which can be wordier than a generated answer.",

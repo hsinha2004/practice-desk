@@ -17,7 +17,7 @@ with no install.
 
   It adds a few small documents to Juniper Transit and one throwaway firm.
 - **Full evaluation and tests, locally:** `python -m eval.run_eval` (30 checks; results in [`EVALUATION.md`](EVALUATION.md))
-  and `pytest -q` (52 tests).
+  and `pytest -q` (60 tests).
 
 | Account | Firm | Role | Opens |
 |---|---|---|---|
@@ -188,8 +188,11 @@ pipeline and answer versions. A document turning Ready raises the index version,
 
 - **Live OCR on the free host:** off, for the memory reason above. The bundled scans work. A new scan needs a local or
   Docker run, where OCR is on.
-- **Handwriting written over print** is flagged for review, not transcribed. A dense SKU on a skewed scan can be misread;
-  it is flagged as low confidence. Both are listed in [EVALUATION.md](EVALUATION.md#limitations-observed).
+- **Handwriting written over print** is flagged for review, not transcribed. A dense SKU on a skewed scan can be misread
+  (CT-003 read as CT-03). The row is then flagged, by low confidence or because the code's shape differs from the rest of
+  its column, but the misread text is not corrected. Both are listed in [EVALUATION.md](EVALUATION.md#limitations-observed).
+- **Ambiguous questions:** "What is the total amount due?" in a workspace with several invoices answers from the best match
+  and notes the others. Name the invoice, or ask from its page, to pick one.
 - **Answers are extractive:** they quote the cited sentence and facts rather than paraphrasing them.
 - **One node:** SQLite and one worker process. The HLD gives the path to Postgres, object storage and separate workers
   without changing the API.
