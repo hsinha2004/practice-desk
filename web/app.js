@@ -185,6 +185,8 @@ function viewLogin(msg) {
       h("p", { class: "muted" }, "New practice? ", h("a", { href: "#/signup" }, "Create one")),
       h("div", { class: "accts" }, h("h3", null, "Demo accounts"),
         h("p", null, "Choose one to fill in its email. The password is in the submission notes, never in the repository. Use a private window to sign in as a second person."),
+        h("p", null, "Reviewing the submission? The ", h("a", { href: "https://github.com/hsinha2004/practice-desk/blob/main/REVIEW.md", target: "_blank", rel: "noopener" }, "reviewer guide"),
+          " lists what to try for each demonstration in the brief and what each step should show."),
         DEMO_USERS.map(([e, d]) => h("button", { type: "button", class: "acct", onclick: () => { email.value = e; pw.focus(); } },
           h("span", { class: "e" }, e), h("span", { class: "d" }, d)))))));
 }

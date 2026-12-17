@@ -5,9 +5,10 @@ Practice Desk is a multi-tenant web app for accounting firms. A firm uploads a c
 Accountants can then **ask questions that are answered only from that client's processed documents**. Every answer links to the
 document, page and highlighted region it came from, and says "Not found in the indexed documents" when the evidence isn't there.
 
+- **Reviewing?** Start with [`REVIEW.md`](REVIEW.md): the brief's five demonstrations step by step, and each evaluation area mapped to the demo, checks, design and code.
 - **Live demo:** https://practice-desk-he0j.onrender.com (Render free plan: the first visit after 15 idle minutes takes about a minute
   to wake; see [Deploy](#deploy) for what that host can and cannot do). The demo credentials are in the private submission form.
-- **Release:** tag [`v1.3.1`](https://github.com/hsinha2004/practice-desk/releases/tag/v1.3.1); the live demo is deployed from that commit
+- **Release:** tag [`v1.3.2`](https://github.com/hsinha2004/practice-desk/releases/tag/v1.3.2); the live demo is deployed from that commit
 - **Design:** [`HLD/`](HLD/README.md) covers architecture, tenancy, capacity, signals, degradation and cost. [`LLD/`](LLD/README.md) covers API, data model, access checks, job states, citations and sequence.
 - **Evaluation:** [`EVALUATION.md`](EVALUATION.md) has 30 repeatable checks (30 pass), with input, expected, observed and a note for each, plus the limitations found.
 - **Implementation note:** [`IMPLEMENTATION_NOTES.md`](IMPLEMENTATION_NOTES.md)
@@ -22,33 +23,12 @@ document, page and highlighted region it came from, and says "Not found in the i
 | Questions | Answers use only Ready documents in the selected workspace, or a single document. Seller, bill-to, manufacturer and GST registrant are kept separate, and a GSTIN is never borrowed from another party. Buried clauses are found by clause-level retrieval with boilerplate suppression. Overrides, conflicts and amendments are surfaced. Each answer carries ranked evidence with its section and surrounding context. A scope note says what was and wasn't searched. |
 | Reuse | Answers are cached per firm, workspace, question, scope, index version and model version. The cache has a TTL and a size bound, is invalidated when the index changes, and every response is labelled "Reused answer" or "Fresh computation". |
 
-## Demo walkthrough (maps to the brief's required demonstrations)
+## Demo walkthrough
 
-Sign in with the demo accounts from the submission form. The seeded tenants:
-
-| User | Role | Sees |
-|---|---|---|
-| `priya@ledgerline.test` | Owner, **Ledgerline Associates** | Juniper Transit, Meridian Venue Works, Cedar Fulfilment |
-| `arjun@ledgerline.test` | Accountant | Juniper Transit, Cedar Fulfilment |
-| `meera@ledgerline.test` | Accountant | Meridian Venue Works only |
-| `ops@junipertransit.test` | Client user | Juniper Transit only |
-| `sam@harbourview.test` | Owner, **Harbourview Tax Partners** (second firm) | Pine Studio |
-
-1. **Text and scanned invoices.** In Juniper Transit, open *Invoice NST-441* (text) and *Invoice CT-205* (2-page scan). Check the line items,
-   reconciliation (CT-205 shows the **+75.00** printed-total mismatch), the handwritten "Recheck freight" note in *Review flags*, and click any
-   row or field to highlight it on the page image.
-2. **Buried clause and an unanswered query.** In Cedar Fulfilment, open *Ask* and use the chip "What is the claim deadline…". The answer is **14 calendar
-   days** (§13.2, p.13), overriding the 30-day standard in §1.2, and the notice does not state a deadline. Then ask "What is the late payment
-   interest rate?", which returns *Not found in the indexed documents*.
-3. **Upload during a query.** Upload a file (or *Import sample*, for example the receiving log into Juniper) and ask a question straight away. The scope
-   note says "1 document still processing… not included yet". When it turns Ready, ask again: the new document is cited and the cache badge shows a
-   fresh computation. Upload the same file again and it shows **duplicate**, with no new record. Import `corrupted_invoice_expected_failure.pdf`:
-   it shows **Failed in extraction [unreadable_pdf]** and everything else keeps working. Choose a *Simulate* fault to watch retries.
-4. **Evaluation.** See `EVALUATION.md`. Ask the same question twice to see the **Reused answer** badge with key, age and hit count.
-5. **Two firms.** Ask "Who supplied our steel?" in Juniper (**Northforge Steelworks**) and in Meridian (**Rivetlane Metals Distribution**, with
-   manufacturer Arcbeam named separately). Copy a citation link from Juniper and open it as `meera@…` (same firm, unassigned) or `sam@…`
-   (other firm): both get *Access denied* (404). While Ledgerline's uploads process, sign in as `sam@…` in a second browser and ask
-   questions: Harbourview's answers stay instant (evaluation check B7).
+[`REVIEW.md`](REVIEW.md) walks through the brief's five demonstrations on the live demo: the demo accounts, what to click,
+what each step should show, and the automated check behind it. It then maps every weighted evaluation area to the
+demo, the checks, the design documents and the code. `python -m eval.demo_check <url>` runs the same five demonstrations
+against any deployment over HTTP.
 
 The **Operations** page shows queue depth, oldest waiting job, per-firm running jobs, p50/p95 latencies and the cache hit ratio, for the firms you belong to only.
 
@@ -95,9 +75,10 @@ With a Hugging Face PRO account, `python deploy/deploy_hf.py` (after `hf auth lo
 ## Tests and evaluation
 
 ```bash
-pytest -q                     # 51 tests: dedup, queue caps, status transitions, retries/idempotency, lease recovery + heartbeat, fairness,
+pytest -q                     # 52 tests: dedup, queue caps, status transitions, retries/idempotency, lease recovery + heartbeat, fairness,
                               # access control over HTTP, download names, size limits, extraction validation (missing vs zero, mismatch), answers, cache
 python -m eval.run_eval       # 30 end-to-end checks on all fixtures; writes EVALUATION.md + eval/results.json (~2 min)
+python -m eval.demo_check https://practice-desk-he0j.onrender.com   # the brief's 5 demonstrations against a deployment (31 checks)
 ```
 
 ## Input limits
@@ -142,7 +123,7 @@ app/extract/    pipeline (routing), ocr (RapidOCR adapter), layout (tables/readi
 app/search/     chunker, index, retrieve (ranking), answer (composition + cache)
 web/            single-page UI (vanilla JS, no build step)
 tests/          pytest suite
-eval/           evaluation harness → EVALUATION.md
+eval/           evaluation harness → EVALUATION.md; demo_check for a running deployment
 fixtures/       synthetic demo fixtures supplied with the assignment
 HLD/  LLD/      design documents
 Dockerfile, start.sh, requirements*.txt, .env.example
